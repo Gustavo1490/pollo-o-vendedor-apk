@@ -1,0 +1,127 @@
+package hn.pollorey.vendedorforaneo.printer
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Adaptador listo para el SDK oficial Zebra Link-OS (ZSDK_ANDROID_API.jar).
+ *
+ * Cuando se agregue `app/libs/ZSDK_ANDROID_API.jar`, este transporte detectará
+ * automáticamente la clase `com.zebra.sdk.comm.BluetoothConnection` y ejecutará
+ * la conexión y envío a través del SDK oficial sin modificar el resto de la app.
+ */
+class LinkOsSdkTransport : ZebraPrinterTransport {
+
+    override val driverName: String = "Zebra Link-OS SDK (ZSDK_ANDROID_API)"
+
+    private val mutex = Mutex()
+    private var sdkConnection: Any? = null
+    private var activeAddress: String? = null
+
+    override fun isConnected(): Boolean {
+        val conn = sdkConnection ?: return false
+        return runCatching {
+            val isConnectedMethod = conn.javaClass.getMethod("isConnected")
+            (isConnectedMethod.invoke(conn) as? Boolean) == true
+        }.getOrDefault(false)
+    }
+
+    override fun connectedAddress(): String? = if (isConnected()) activeAddress else null
+
+    override suspend fun connect(macAddress: String): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!isSdkAvailable()) {
+                return@withLock Result.failure(
+                    IllegalStateException(
+                        "El archivo ZSDK_ANDROID_API.jar no está instalado en app/libs/. Se usará Bluetooth Classic SPP."
+                    )
+                )
+            }
+            try {
+                closeQuietly()
+                val clazz = Class.forName(BT_CONNECTION_CLASS)
+                val ctor = clazz.getConstructor(String::class.java)
+                val connection = ctor.newInstance(macAddress)
+                clazz.getMethod("open").invoke(connection)
+                sdkConnection = connection
+                activeAddress = macAddress
+                Result.success(Unit)
+            } catch (e: Exception) {
+                closeQuietly()
+                val causeMsg = e.cause?.message ?: e.message
+                Result.failure(
+                    IllegalStateException("Error al conectar con Zebra Link-OS SDK: $causeMsg", e)
+                )
+            }
+        }
+    }
+
+    override suspend fun sendBytes(payload: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val conn = sdkConnection
+            if (conn == null || !isConnected()) {
+                return@withLock Result.failure(
+                    IllegalStateException("Conexión Link-OS cerrada. Reconecte la impresora Zebra ZQ320.")
+                )
+            }
+            try {
+                conn.javaClass.getMethod("write", ByteArray::class.java).invoke(conn, payload)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                closeQuietly()
+                val causeMsg = e.cause?.message ?: e.message
+                Result.failure(IllegalStateException("Error de impresión Link-OS: $causeMsg", e))
+            }
+        }
+    }
+
+    override suspend fun queryStatus(): PrinterDiagnosticStatus {
+        return if (!isSdkAvailable()) {
+            PrinterDiagnosticStatus(
+                isReady = false,
+                summary = "SDK ZSDK_ANDROID_API.jar no presente",
+                driverUsed = driverName
+            )
+        } else if (isConnected()) {
+            PrinterDiagnosticStatus(
+                isReady = true,
+                summary = "Conectada vía Zebra Link-OS (${activeAddress ?: "N/A"})",
+                driverUsed = driverName
+            )
+        } else {
+            PrinterDiagnosticStatus(
+                isReady = false,
+                summary = "SDK disponible (desconectada)",
+                driverUsed = driverName
+            )
+        }
+    }
+
+    override suspend fun disconnect() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            closeQuietly()
+        }
+    }
+
+    private fun closeQuietly() {
+        val conn = sdkConnection
+        if (conn != null) {
+            runCatching { conn.javaClass.getMethod("close").invoke(conn) }
+        }
+        sdkConnection = null
+        activeAddress = null
+    }
+
+    companion object {
+        private const val BT_CONNECTION_CLASS = "com.zebra.sdk.comm.BluetoothConnection"
+
+        fun isSdkAvailable(): Boolean {
+            return runCatching {
+                Class.forName(BT_CONNECTION_CLASS)
+                true
+            }.getOrDefault(false)
+        }
+    }
+}

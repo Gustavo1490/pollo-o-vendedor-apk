@@ -1,0 +1,68 @@
+hn.pollorey.vendedorforaneo.app-lifecycle-runtime-compose-release-0 /Users/admin/.gradle/caches/8.10.2/transforms/01b88d5a09d4995a6fffde9b581b79f7/transformed/lifecycle-runtime-compose-release/res
+hn.pollorey.vendedorforaneo.app-savedstate-ktx-1.2.1-1 /Users/admin/.gradle/caches/8.10.2/transforms/02f0d09e0234e3559784ccbc0cf80fbb/transformed/savedstate-ktx-1.2.1/res
+hn.pollorey.vendedorforaneo.app-ui-tooling-release-2 /Users/admin/.gradle/caches/8.10.2/transforms/0694630b074743ad8a7a4c01084e1616/transformed/ui-tooling-release/res
+hn.pollorey.vendedorforaneo.app-startup-runtime-1.1.1-3 /Users/admin/.gradle/caches/8.10.2/transforms/095f6aade895ea61614b4b2ebb57c0c0/transformed/startup-runtime-1.1.1/res
+hn.pollorey.vendedorforaneo.app-room-runtime-2.6.1-4 /Users/admin/.gradle/caches/8.10.2/transforms/10c2fb1c75ae307c12067d6fd14964ae/transformed/room-runtime-2.6.1/res
+hn.pollorey.vendedorforaneo.app-lifecycle-viewmodel-ktx-2.8.7-5 /Users/admin/.gradle/caches/8.10.2/transforms/10e08fa4f3e9413872dee1b931e35160/transformed/lifecycle-viewmodel-ktx-2.8.7/res
+hn.pollorey.vendedorforaneo.app-navigation-runtime-2.8.4-6 /Users/admin/.gradle/caches/8.10.2/transforms/15ea7722e9818f30d83d8572df000115/transformed/navigation-runtime-2.8.4/res
+hn.pollorey.vendedorforaneo.app-savedstate-1.2.1-7 /Users/admin/.gradle/caches/8.10.2/transforms/1c2ea80dd50889191d277c426a00fbf2/transformed/savedstate-1.2.1/res
+hn.pollorey.vendedorforaneo.app-lifecycle-livedata-core-ktx-2.8.7-8 /Users/admin/.gradle/caches/8.10.2/transforms/1cc76de7a9f9ba3de2ad8e3b9ba7dee6/transformed/lifecycle-livedata-core-ktx-2.8.7/res
+hn.pollorey.vendedorforaneo.app-annotation-experimental-1.4.1-9 /Users/admin/.gradle/caches/8.10.2/transforms/1e4a9fd3e59bebde21a9636c2c511925/transformed/annotation-experimental-1.4.1/res
+hn.pollorey.vendedorforaneo.app-datastore-core-release-10 /Users/admin/.gradle/caches/8.10.2/transforms/26b4de8efce8d3e3e2af4ee3420d3af9/transformed/datastore-core-release/res
+hn.pollorey.vendedorforaneo.app-runtime-saveable-release-11 /Users/admin/.gradle/caches/8.10.2/transforms/2b7853dd809110798779801db5d2efa0/transformed/runtime-saveable-release/res
+hn.pollorey.vendedorforaneo.app-ui-text-release-12 /Users/admin/.gradle/caches/8.10.2/transforms/379b713c2e8b00a2ea8c1d7b272857e8/transformed/ui-text-release/res
+hn.pollorey.vendedorforaneo.app-lifecycle-service-2.8.7-13 /Users/admin/.gradle/caches/8.10.2/transforms/40d98cbddc48ee790c1091099fe051c5/transformed/lifecycle-service-2.8.7/res
+hn.pollorey.vendedorforaneo.app-profileinstaller-1.3.1-14 /Users/admin/.gradle/caches/8.10.2/transforms/44e76546ae98dc142b0f810cb5882aee/transformed/profileinstaller-1.3.1/res
+hn.pollorey.vendedorforaneo.app-lifecycle-viewmodel-savedstate-2.8.7-15 /Users/admin/.gradle/caches/8.10.2/transforms/486fa807fc9b085217fb1696cb405f8b/transformed/lifecycle-viewmodel-savedstate-2.8.7/res
+hn.pollorey.vendedorforaneo.app-activity-compose-1.9.3-16 /Users/admin/.gradle/caches/8.10.2/transforms/4fc409fb2e47da66cf48f03666561e39/transformed/activity-compose-1.9.3/res
+hn.pollorey.vendedorforaneo.app-core-runtime-2.2.0-17 /Users/admin/.gradle/caches/8.10.2/transforms/5166404a67e3274f4ead1eeda5dcf343/transformed/core-runtime-2.2.0/res
+hn.pollorey.vendedorforaneo.app-datastore-preferences-release-18 /Users/admin/.gradle/caches/8.10.2/transforms/57ae5bf4fa6ff16cec216998fcf6faa9/transformed/datastore-preferences-release/res
+hn.pollorey.vendedorforaneo.app-graphics-path-1.0.1-19 /Users/admin/.gradle/caches/8.10.2/transforms/5a8fc566ecc1419995575915f55485cb/transformed/graphics-path-1.0.1/res
+hn.pollorey.vendedorforaneo.app-emoji2-1.3.0-20 /Users/admin/.gradle/caches/8.10.2/transforms/63a3a0357d111b8f86f43e2f5084994c/transformed/emoji2-1.3.0/res
+hn.pollorey.vendedorforaneo.app-activity-1.9.3-21 /Users/admin/.gradle/caches/8.10.2/transforms/645391e0c96459844e43a6e29172abdc/transformed/activity-1.9.3/res
+hn.pollorey.vendedorforaneo.app-navigation-common-ktx-2.8.4-22 /Users/admin/.gradle/caches/8.10.2/transforms/67ca8042f8dfb17aa0240a20e568e092/transformed/navigation-common-ktx-2.8.4/res
+hn.pollorey.vendedorforaneo.app-foundation-release-23 /Users/admin/.gradle/caches/8.10.2/transforms/698f10e8ee2d009dc438da12d8d1ad68/transformed/foundation-release/res
+hn.pollorey.vendedorforaneo.app-material-icons-extended-release-24 /Users/admin/.gradle/caches/8.10.2/transforms/6c4f72f63bc0a52963b813af2035a809/transformed/material-icons-extended-release/res
+hn.pollorey.vendedorforaneo.app-navigation-runtime-ktx-2.8.4-25 /Users/admin/.gradle/caches/8.10.2/transforms/776eed87687f1d2605b80545c8ccb096/transformed/navigation-runtime-ktx-2.8.4/res
+hn.pollorey.vendedorforaneo.app-activity-ktx-1.9.3-26 /Users/admin/.gradle/caches/8.10.2/transforms/7f58671d0dfe6c3acd8b3097587fbb69/transformed/activity-ktx-1.9.3/res
+hn.pollorey.vendedorforaneo.app-foundation-layout-release-27 /Users/admin/.gradle/caches/8.10.2/transforms/81d6c889aede338eaf361f83c44c56d7/transformed/foundation-layout-release/res
+hn.pollorey.vendedorforaneo.app-lifecycle-runtime-release-28 /Users/admin/.gradle/caches/8.10.2/transforms/84c89c64411616b18986f1a81aca19ae/transformed/lifecycle-runtime-release/res
+hn.pollorey.vendedorforaneo.app-material-ripple-release-29 /Users/admin/.gradle/caches/8.10.2/transforms/8904f7657840a04654a790d23b4c5c80/transformed/material-ripple-release/res
+hn.pollorey.vendedorforaneo.app-sqlite-2.4.0-30 /Users/admin/.gradle/caches/8.10.2/transforms/8a163ce13dbcb0bb7d4cd02089e46ee5/transformed/sqlite-2.4.0/res
+hn.pollorey.vendedorforaneo.app-lifecycle-livedata-core-2.8.7-31 /Users/admin/.gradle/caches/8.10.2/transforms/8e50a07a0a48a87b161f7d22626fcb03/transformed/lifecycle-livedata-core-2.8.7/res
+hn.pollorey.vendedorforaneo.app-core-ktx-1.15.0-32 /Users/admin/.gradle/caches/8.10.2/transforms/92a68ce11dc449bb7a86e59986b7b0d7/transformed/core-ktx-1.15.0/res
+hn.pollorey.vendedorforaneo.app-lifecycle-livedata-2.8.7-33 /Users/admin/.gradle/caches/8.10.2/transforms/96fbec6de62b32e9f432a3c35283407c/transformed/lifecycle-livedata-2.8.7/res
+hn.pollorey.vendedorforaneo.app-work-runtime-2.9.1-34 /Users/admin/.gradle/caches/8.10.2/transforms/981bf2523510de3ffa545d374f383fa4/transformed/work-runtime-2.9.1/res
+hn.pollorey.vendedorforaneo.app-material-icons-core-release-35 /Users/admin/.gradle/caches/8.10.2/transforms/9ff4bde88129ab134a24c86bf8abb1e0/transformed/material-icons-core-release/res
+hn.pollorey.vendedorforaneo.app-lifecycle-viewmodel-compose-release-36 /Users/admin/.gradle/caches/8.10.2/transforms/a053d48d6627acb4f32737dbd6b012e7/transformed/lifecycle-viewmodel-compose-release/res
+hn.pollorey.vendedorforaneo.app-tracing-1.2.0-37 /Users/admin/.gradle/caches/8.10.2/transforms/a0877bd22b020dd8d78572656263034a/transformed/tracing-1.2.0/res
+hn.pollorey.vendedorforaneo.app-runtime-release-38 /Users/admin/.gradle/caches/8.10.2/transforms/a535b70a2396192f122d7671e25c173d/transformed/runtime-release/res
+hn.pollorey.vendedorforaneo.app-room-ktx-2.6.1-39 /Users/admin/.gradle/caches/8.10.2/transforms/a5a7d8a93ac189e18a74c02f50bca7c4/transformed/room-ktx-2.6.1/res
+hn.pollorey.vendedorforaneo.app-lifecycle-viewmodel-release-40 /Users/admin/.gradle/caches/8.10.2/transforms/aad1ba8defee3e470620d86fb523ce16/transformed/lifecycle-viewmodel-release/res
+hn.pollorey.vendedorforaneo.app-datastore-release-41 /Users/admin/.gradle/caches/8.10.2/transforms/b03b8e68e31e7d7e1b3683b4bf95f1a2/transformed/datastore-release/res
+hn.pollorey.vendedorforaneo.app-ui-release-42 /Users/admin/.gradle/caches/8.10.2/transforms/b1bb1473bd0466cdf84ce91c35596087/transformed/ui-release/res
+hn.pollorey.vendedorforaneo.app-ui-geometry-release-43 /Users/admin/.gradle/caches/8.10.2/transforms/b66c0d0fc7770a187b751635247dd18e/transformed/ui-geometry-release/res
+hn.pollorey.vendedorforaneo.app-material-release-44 /Users/admin/.gradle/caches/8.10.2/transforms/b73d2bfd97d742d225c1fa26b7a77b35/transformed/material-release/res
+hn.pollorey.vendedorforaneo.app-ui-tooling-preview-release-45 /Users/admin/.gradle/caches/8.10.2/transforms/baa90c213cea4b6714c122ffa2d9b075/transformed/ui-tooling-preview-release/res
+hn.pollorey.vendedorforaneo.app-ui-unit-release-46 /Users/admin/.gradle/caches/8.10.2/transforms/bc5f67c23c4f9a2bf657fdb6a2776f93/transformed/ui-unit-release/res
+hn.pollorey.vendedorforaneo.app-material3-release-47 /Users/admin/.gradle/caches/8.10.2/transforms/bedc6636a48f17b372174baa480b755f/transformed/material3-release/res
+hn.pollorey.vendedorforaneo.app-animation-core-release-48 /Users/admin/.gradle/caches/8.10.2/transforms/c011f19bc7e947840522d20ee43142aa/transformed/animation-core-release/res
+hn.pollorey.vendedorforaneo.app-navigation-compose-2.8.4-49 /Users/admin/.gradle/caches/8.10.2/transforms/c2cad7f8ce9cb529a229ac70807b5993/transformed/navigation-compose-2.8.4/res
+hn.pollorey.vendedorforaneo.app-customview-poolingcontainer-1.0.0-50 /Users/admin/.gradle/caches/8.10.2/transforms/ce103b20a248e9a374bf5f81cbb96322/transformed/customview-poolingcontainer-1.0.0/res
+hn.pollorey.vendedorforaneo.app-lifecycle-process-2.8.7-51 /Users/admin/.gradle/caches/8.10.2/transforms/d2d35f7c68d1a0d37915751d4d75879e/transformed/lifecycle-process-2.8.7/res
+hn.pollorey.vendedorforaneo.app-sqlite-framework-2.4.0-52 /Users/admin/.gradle/caches/8.10.2/transforms/dc57e44e441ff40d5da62b8a520e7ff2/transformed/sqlite-framework-2.4.0/res
+hn.pollorey.vendedorforaneo.app-core-1.15.0-53 /Users/admin/.gradle/caches/8.10.2/transforms/dd8d2039bc2b16ed19aca88008b76578/transformed/core-1.15.0/res
+hn.pollorey.vendedorforaneo.app-lifecycle-runtime-ktx-release-54 /Users/admin/.gradle/caches/8.10.2/transforms/e0b7302d13a5b225ce60b96e80601ec3/transformed/lifecycle-runtime-ktx-release/res
+hn.pollorey.vendedorforaneo.app-ui-util-release-55 /Users/admin/.gradle/caches/8.10.2/transforms/f15f1da3c4f4688f744ca9256594dd76/transformed/ui-util-release/res
+hn.pollorey.vendedorforaneo.app-ui-graphics-release-56 /Users/admin/.gradle/caches/8.10.2/transforms/f54147c67be65b857191c3c3f8d9a965/transformed/ui-graphics-release/res
+hn.pollorey.vendedorforaneo.app-security-crypto-1.1.0-alpha06-57 /Users/admin/.gradle/caches/8.10.2/transforms/f5f3a8205dc8fcadfaa17744a41a3dfc/transformed/security-crypto-1.1.0-alpha06/res
+hn.pollorey.vendedorforaneo.app-work-runtime-ktx-2.9.1-58 /Users/admin/.gradle/caches/8.10.2/transforms/f7f940525ff4667eaecff1f1189ec1dc/transformed/work-runtime-ktx-2.9.1/res
+hn.pollorey.vendedorforaneo.app-ui-tooling-data-release-59 /Users/admin/.gradle/caches/8.10.2/transforms/f7ffec5340af1101761350bca06c8986/transformed/ui-tooling-data-release/res
+hn.pollorey.vendedorforaneo.app-navigation-common-2.8.4-60 /Users/admin/.gradle/caches/8.10.2/transforms/fac0c6914f69a8f958dcbd5d650718ee/transformed/navigation-common-2.8.4/res
+hn.pollorey.vendedorforaneo.app-animation-release-61 /Users/admin/.gradle/caches/8.10.2/transforms/ffdf767b8727a48bc01316063745e0f8/transformed/animation-release/res
+hn.pollorey.vendedorforaneo.app-resValues-62 /Users/admin/Documents/Desarrollo/Impresion APK Vendedor/app/build/generated/res/resValues/debug
+hn.pollorey.vendedorforaneo.app-packageDebugResources-63 /Users/admin/Documents/Desarrollo/Impresion APK Vendedor/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+hn.pollorey.vendedorforaneo.app-packageDebugResources-64 /Users/admin/Documents/Desarrollo/Impresion APK Vendedor/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+hn.pollorey.vendedorforaneo.app-debug-65 /Users/admin/Documents/Desarrollo/Impresion APK Vendedor/app/build/intermediates/merged_res/debug/mergeDebugResources
+hn.pollorey.vendedorforaneo.app-debug-66 /Users/admin/Documents/Desarrollo/Impresion APK Vendedor/app/src/debug/res
+hn.pollorey.vendedorforaneo.app-main-67 /Users/admin/Documents/Desarrollo/Impresion APK Vendedor/app/src/main/res

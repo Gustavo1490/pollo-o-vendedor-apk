@@ -1,0 +1,311 @@
+package hn.pollorey.vendedorforaneo.ui.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import hn.pollorey.vendedorforaneo.AppContainer
+import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
+import hn.pollorey.vendedorforaneo.core.ui.components.OfflineStatusBanner
+import hn.pollorey.vendedorforaneo.ui.billing.BillingScreen
+import hn.pollorey.vendedorforaneo.ui.customers.CustomersScreen
+import hn.pollorey.vendedorforaneo.ui.cxc.CxcCollectionScreen
+import hn.pollorey.vendedorforaneo.ui.dashboard.DashboardScreen
+import hn.pollorey.vendedorforaneo.ui.history.HistoryScreen
+import hn.pollorey.vendedorforaneo.ui.inventory.InventoryScreen
+import hn.pollorey.vendedorforaneo.ui.login.LoginScreen
+import hn.pollorey.vendedorforaneo.ui.printer.PrinterScreen
+import hn.pollorey.vendedorforaneo.ui.products.ProductsScreen
+import hn.pollorey.vendedorforaneo.ui.routestart.RouteStartScreen
+import hn.pollorey.vendedorforaneo.ui.settlement.SettlementScreen
+import hn.pollorey.vendedorforaneo.ui.tasks.ManagementTasksScreen
+import hn.pollorey.vendedorforaneo.ui.truckload.TruckLoadScreen
+import kotlinx.coroutines.launch
+
+object Routes {
+    const val DASHBOARD = "dashboard"
+    const val PRODUCTS = "products"
+    const val CUSTOMERS = "customers"
+    const val TRUCK_LOAD = "truck_load"
+    const val TASKS = "tasks"
+    const val ROUTE_START = "route_start"
+    const val BILLING = "billing"
+    const val INVENTORY = "inventory"
+    const val HISTORY = "history"
+    const val SETTLEMENT = "settlement"
+    const val PRINTER = "printer"
+    const val CXC_COLLECTION = "cxc_collection"
+
+    fun titleFor(route: String?): String = when (route) {
+        DASHBOARD -> "Depósito Olanchito – Ruta"
+        PRODUCTS -> "Catálogo de Productos"
+        CUSTOMERS -> "Clientes"
+        TRUCK_LOAD -> "Solicitar Productos y Carga"
+        TASKS -> "Encargos de Gerencia"
+        ROUTE_START -> "Inicio de Ruta"
+        BILLING -> "Facturación en Ruta"
+        INVENTORY -> "Inventario del Vehículo"
+        HISTORY -> "Historial de Facturas"
+        SETTLEMENT -> "Liquidación y Regreso"
+        PRINTER -> "Impresora Zebra ZQ320"
+        CXC_COLLECTION -> "Cobrar Saldo Pendiente (CxC)"
+        else -> "Pollo Rey"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PolloReyRootApp(container: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val session by container.sessionRepository.observeSession().collectAsState(initial = null)
+    val currentRoute by container.routeRepository.observeLatestRoute().collectAsState(initial = null)
+    val printerState by container.printerManager.connectionState.collectAsState()
+    val isOnline by container.connectivityMonitor.isOnline.collectAsState()
+    val isSyncing by container.syncManager.isSyncing.collectAsState()
+    val pendingInvoices by container.routeRepository.observePendingInvoicesCount().collectAsState(initial = 0)
+    val pendingCustomers by container.customerRepository.observePendingCount().collectAsState(initial = 0)
+    val pendingTasksSync by container.workflowRepository.observePendingTasksSyncCount().collectAsState(initial = 0)
+    val pendingFinishes by container.routeRepository.observePendingFinishCount().collectAsState(initial = 0)
+    val pendingCxcPayments by container.database.cxcPaymentDao().observePendingCount().collectAsState(initial = 0)
+    val conflictInvoices by container.routeRepository.observeConflictInvoicesCount().collectAsState(initial = 0)
+
+    val totalPending = pendingInvoices + pendingCustomers + pendingTasksSync + pendingFinishes + pendingCxcPayments
+    val loggedInSession = session?.takeIf { it.isLoggedIn }
+
+    if (loggedInSession == null) {
+        LoginScreen(
+            sessionRepository = container.sessionRepository,
+            catalogRepository = container.catalogRepository,
+            routeRepository = container.routeRepository,
+            workflowRepository = container.workflowRepository,
+            sessionStore = container.sessionStore,
+            connectivityMonitor = container.connectivityMonitor,
+            pendingCount = totalPending,
+            onLoginSuccess = {}
+        )
+        return
+    }
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination?.route
+    val isTopLevel = currentDestination == Routes.DASHBOARD || currentDestination == null
+
+    Scaffold(
+        containerColor = PolloReyColors.SurfaceBackground,
+        contentWindowInsets = WindowInsets.navigationBars,
+        topBar = {
+            Column {
+                OfflineStatusBanner(
+                    routeStatus = currentRoute?.status,
+                    printerState = printerState,
+                    isOnline = isOnline,
+                    isSyncing = isSyncing,
+                    pendingCount = totalPending,
+                    conflictCount = conflictInvoices,
+                    onSyncClick = {
+                        scope.launch {
+                            container.syncManager.syncPendingOperations(includeCatalogRefresh = false)
+                        }
+                    },
+                    onPrinterClick = {
+                        if (currentDestination != Routes.PRINTER) {
+                            navController.navigate(Routes.PRINTER) {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                )
+                TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    title = {
+                        Text(
+                            text = Routes.titleFor(currentDestination),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        if (!isTopLevel) {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Volver",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = PolloReyColors.CrimsonPrimary,
+                        titleContentColor = Color.White
+                    )
+                )
+            }
+        }
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.DASHBOARD,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PolloReyColors.SurfaceBackground)
+                .padding(padding)
+        ) {
+            composable(Routes.DASHBOARD) {
+                DashboardScreen(
+                    session = loggedInSession,
+                    currentRoute = currentRoute,
+                    printerState = printerState,
+                    isOnline = isOnline,
+                    isSyncing = isSyncing,
+                    pendingSyncCount = totalPending,
+                    conflictCount = conflictInvoices,
+                    routeRepository = container.routeRepository,
+                    workflowRepository = container.workflowRepository,
+                    sessionRepository = container.sessionRepository,
+                    syncManager = container.syncManager,
+                    onNavigateProducts = { navController.navigate(Routes.PRODUCTS) },
+                    onNavigateCustomers = { navController.navigate(Routes.CUSTOMERS) },
+                    onNavigateTruckLoad = { navController.navigate(Routes.TRUCK_LOAD) },
+                    onNavigateTasks = { navController.navigate(Routes.TASKS) },
+                    onNavigateRouteStart = { navController.navigate(Routes.ROUTE_START) },
+                    onNavigateBilling = { navController.navigate(Routes.BILLING) },
+                    onNavigateInventory = { navController.navigate(Routes.INVENTORY) },
+                    onNavigateHistory = { navController.navigate(Routes.HISTORY) },
+                    onNavigateSettlement = { navController.navigate(Routes.SETTLEMENT) },
+                    onNavigatePrinter = { navController.navigate(Routes.PRINTER) },
+                    onNavigateCxc = { navController.navigate(Routes.CXC_COLLECTION) },
+                    onLoggedOut = {}
+                )
+            }
+
+            composable(Routes.PRODUCTS) {
+                ProductsScreen(catalogRepository = container.catalogRepository)
+            }
+
+            composable(Routes.CUSTOMERS) {
+                CustomersScreen(customerRepository = container.customerRepository)
+            }
+
+            composable(Routes.TRUCK_LOAD) {
+                TruckLoadScreen(
+                    session = loggedInSession,
+                    currentRoute = currentRoute,
+                    routeRepository = container.routeRepository,
+                    workflowRepository = container.workflowRepository,
+                    connectivityMonitor = container.connectivityMonitor,
+                    onLoadConfirmedNavigateRouteStart = {
+                        navController.navigate(Routes.ROUTE_START) {
+                            popUpTo(Routes.DASHBOARD)
+                        }
+                    }
+                )
+            }
+
+            composable(Routes.TASKS) {
+                ManagementTasksScreen(
+                    workflowRepository = container.workflowRepository,
+                    connectivityMonitor = container.connectivityMonitor
+                )
+            }
+
+            composable(Routes.ROUTE_START) {
+                RouteStartScreen(
+                    currentRoute = currentRoute,
+                    routeRepository = container.routeRepository,
+                    connectivityMonitor = container.connectivityMonitor,
+                    onGoToTruckLoad = { navController.navigate(Routes.TRUCK_LOAD) },
+                    onGoToBilling = {
+                        navController.navigate(Routes.BILLING) {
+                            popUpTo(Routes.DASHBOARD)
+                        }
+                    }
+                )
+            }
+
+            composable(Routes.BILLING) {
+                BillingScreen(
+                    currentRoute = currentRoute,
+                    routeRepository = container.routeRepository,
+                    customerRepository = container.customerRepository,
+                    fiscalConfigProvider = container.fiscalConfigProvider,
+                    printerManager = container.printerManager,
+                    syncManager = container.syncManager,
+                    connectivityMonitor = container.connectivityMonitor,
+                    onGoToRouteStart = { navController.navigate(Routes.ROUTE_START) },
+                    onGoToPrinterConfig = { navController.navigate(Routes.PRINTER) }
+                )
+            }
+
+            composable(Routes.INVENTORY) {
+                InventoryScreen(
+                    currentRoute = currentRoute,
+                    routeRepository = container.routeRepository
+                )
+            }
+
+            composable(Routes.HISTORY) {
+                HistoryScreen(
+                    currentRoute = currentRoute,
+                    routeRepository = container.routeRepository,
+                    fiscalConfigProvider = container.fiscalConfigProvider,
+                    printerManager = container.printerManager,
+                    syncManager = container.syncManager,
+                    onGoToPrinterConfig = { navController.navigate(Routes.PRINTER) }
+                )
+            }
+
+            composable(Routes.SETTLEMENT) {
+                SettlementScreen(
+                    currentRoute = currentRoute,
+                    routeRepository = container.routeRepository,
+                    syncManager = container.syncManager,
+                    connectivityMonitor = container.connectivityMonitor,
+                    onGoToTruckLoad = { navController.navigate(Routes.TRUCK_LOAD) }
+                )
+            }
+
+            composable(Routes.PRINTER) {
+                PrinterScreen(
+                    session = loggedInSession,
+                    printerManager = container.printerManager,
+                    printerConfigRepository = container.printerConfigRepository
+                )
+            }
+
+            composable(Routes.CXC_COLLECTION) {
+                CxcCollectionScreen(
+                    currentRoute = currentRoute,
+                    customerRepository = container.customerRepository,
+                    cxcRepository = container.cxcRepository,
+                    syncManager = container.syncManager,
+                    connectivityMonitor = container.connectivityMonitor
+                )
+            }
+        }
+    }
+}
