@@ -69,9 +69,10 @@ class NetworkClient(
     private val bareClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .addInterceptor(dynamicBaseUrlInterceptor)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -145,9 +146,10 @@ class NetworkClient(
             .addInterceptor(authHeaderInterceptor)
             .addInterceptor(logging)
             .authenticator(tokenAuthenticator)
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(25, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
 

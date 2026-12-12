@@ -12,7 +12,7 @@ public final class BuildConfig {
   // Field from build type: debug
   public static final boolean ALLOW_CUSTOM_DEV_URL = true;
   // Field from build type: debug
-  public static final String API_BASE_URL = "http://10.0.0.7:8000/api/mobile/v1/";
+  public static final String API_BASE_URL = "https://www.depositoolanchito.com/api/mobile/v1/";
   // Field from build type: debug
   public static final String API_ENV_NAME = "DESARROLLO LOCAL";
 }

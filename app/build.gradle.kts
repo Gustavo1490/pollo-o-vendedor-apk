@@ -24,9 +24,9 @@ val localProperties = Properties().apply {
 // URLs configurables sin fijar en repositorios ni pantallas:
 // Se pueden sobreescribir desde local.properties (api.dev.url / api.prod.url)
 val devApiBaseUrl = localProperties.getProperty("api.dev.url")
-    ?: "http://192.168.1.9:8000/api/mobile/v1/"
+    ?: "https://www.depositoolanchito.com/api/mobile/v1/"
 val prodApiBaseUrl = localProperties.getProperty("api.prod.url")
-    ?: "https://api.depositoolanchito.hn/api/mobile/v1/"
+    ?: "https://www.depositoolanchito.com/api/mobile/v1/"
 
 android {
     namespace = "hn.pollorey.vendedorforaneo"
