@@ -18,6 +18,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteLoadItemEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.SellerSessionEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.SpecialProductRequestEntity
 import hn.pollorey.vendedorforaneo.data.remote.ApiErrorParser
 import hn.pollorey.vendedorforaneo.data.remote.MobileApiService
 import hn.pollorey.vendedorforaneo.data.remote.dto.CashCountDeclarationDto
@@ -26,10 +27,13 @@ import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerCreateResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentUploadRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.FinishRouteRequest
+import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.InvoiceLineUploadRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.InvoiceUploadRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.LoginRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.ReturnItemQuantityDto
+import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestCreateBody
+import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.TransferCreateItemRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.TransferCreateRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.TransferDto
@@ -254,7 +258,11 @@ class CatalogRepository(
             }
             prodResp.body()?.let { body ->
                 val now = System.currentTimeMillis()
-                val receivedRemoteIds = body.results.map { it.id }
+                // Solo guardar productos con existencia disponible en Bodega (existencia_bodega > 0)
+                val availableProducts = body.results.filter { dto ->
+                    (Formatters.parseDecimal(dto.existenciaBodega) ?: BigDecimal.ZERO) > BigDecimal.ZERO
+                }
+                val receivedRemoteIds = availableProducts.map { it.id }
                 database.withTransaction {
                     database.productDao().deleteLocalWithoutRemote()
                     if (receivedRemoteIds.isEmpty()) {
@@ -262,7 +270,7 @@ class CatalogRepository(
                     } else {
                         database.productDao().deleteNotInRemoteIds(receivedRemoteIds)
                     }
-                    for (dto in body.results) {
+                    for (dto in availableProducts) {
                         val existing = database.productDao().getByRemoteId(dto.id)
                             ?: database.productDao().getByExactCode(dto.codigo)
                         val parsedPrice = Formatters.parseDecimal(dto.precioVigente) ?: BigDecimal.ZERO
@@ -314,7 +322,7 @@ class CatalogRepository(
                         }
                     }
                 }
-                productsCount = body.results.size
+                productsCount = availableProducts.size
                 body.serverTime?.let { sessionStore.setLastProductsSync(it) }
             }
 
@@ -423,6 +431,195 @@ class CatalogRepository(
                     isCashOnly = dto.soloContado
                 )
             )
+        }
+    }
+
+    fun observeSpecialProductRequests(): Flow<List<SpecialProductRequestEntity>> =
+        database.specialProductRequestDao().observeAll()
+
+    suspend fun searchGeneralProducts(query: String): Result<List<GeneralProductDto>> {
+        if (!connectivityMonitor.refreshNow()) {
+            return Result.failure(IllegalStateException("Sin conexión. Conéctese a internet para buscar en el catálogo maestro."))
+        }
+        return try {
+            val cleanQuery = query.trim().ifBlank { null }
+            val resp = apiService.searchGeneralProducts(query = cleanQuery)
+            if (!resp.isSuccessful) {
+                val err = runCatching { resp.errorBody()?.string() }.getOrNull()
+                return Result.failure(IllegalStateException(ApiErrorParser.parseHttpError(resp.code(), err)))
+            }
+            val list = resp.body()?.results.orEmpty()
+            Result.success(list)
+        } catch (t: Throwable) {
+            Result.failure(IllegalStateException(ApiErrorParser.parseThrowable(t, sessionStore.getApiBaseUrl()), t))
+        }
+    }
+
+    suspend fun fetchSpecialProductRequestsFromServer(): Result<List<SpecialProductRequestEntity>> {
+        if (!connectivityMonitor.refreshNow()) {
+            return Result.failure(IllegalStateException("Sin conexión. Mostrando historial local."))
+        }
+        return try {
+            val resp = apiService.getSpecialProductRequests()
+            if (!resp.isSuccessful) {
+                val err = runCatching { resp.errorBody()?.string() }.getOrNull()
+                return Result.failure(IllegalStateException(ApiErrorParser.parseHttpError(resp.code(), err)))
+            }
+            val dtos = resp.body()?.results.orEmpty()
+            val saved = mutableListOf<SpecialProductRequestEntity>()
+            database.withTransaction {
+                for (dto in dtos) {
+                    saved.add(upsertSpecialRequestFromDto(dto))
+                }
+            }
+            Result.success(saved)
+        } catch (t: Throwable) {
+            Result.failure(IllegalStateException(ApiErrorParser.parseThrowable(t, sessionStore.getApiBaseUrl()), t))
+        }
+    }
+
+    suspend fun submitSpecialProductRequest(
+        productId: Long?,
+        productCode: String?,
+        productName: String,
+        quantity: BigDecimal,
+        note: String
+    ): Result<SpecialProductRequestEntity> {
+        val cleanName = productName.trim()
+        if (cleanName.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Seleccione un producto o escriba el nombre del producto solicitado."))
+        }
+        if (quantity <= BigDecimal.ZERO) {
+            return Result.failure(IllegalArgumentException("La cantidad deseada debe ser mayor a cero."))
+        }
+
+        val uuid = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val local = SpecialProductRequestEntity(
+            mobileUuid = uuid,
+            productId = productId,
+            productCode = productCode.orEmpty().trim(),
+            productName = cleanName,
+            desiredQuantity = Formatters.scaleQuantity(quantity),
+            note = note.trim(),
+            statusCode = "pendiente",
+            statusLabel = "Pendiente de Gerencia",
+            syncStatus = SyncStatus.PENDING,
+            createdAt = now,
+            updatedAt = now
+        )
+        val localId = database.specialProductRequestDao().insert(local)
+        val savedLocal = local.copy(id = localId)
+
+        if (!connectivityMonitor.refreshNow()) {
+            val errEntity = savedLocal.copy(
+                syncStatus = SyncStatus.ERROR,
+                syncError = "Sin conexión. La solicitud se guardó en historial local."
+            )
+            database.specialProductRequestDao().update(errEntity)
+            return Result.failure(IllegalStateException("Sin conexión a internet para enviar la solicitud a Gerencia."))
+        }
+
+        return try {
+            val resp = apiService.createSpecialProductRequest(
+                SpecialProductRequestCreateBody(
+                    productoId = productId,
+                    productoCodigo = productCode?.trim()?.ifBlank { null },
+                    productoNombre = cleanName,
+                    cantidadDeseada = Formatters.apiDecimal3(quantity),
+                    nota = note.trim(),
+                    mobileUuid = uuid
+                )
+            )
+            if (resp.isSuccessful) {
+                val dto = resp.body()?.solicitud
+                val updated = if (dto != null) {
+                    savedLocal.copy(
+                        remoteId = dto.id,
+                        code = dto.codigo.orEmpty(),
+                        statusCode = dto.estado?.ifBlank { "pendiente" } ?: "pendiente",
+                        statusLabel = dto.estadoLabel?.ifBlank { "Pendiente de Gerencia" } ?: "Pendiente de Gerencia",
+                        managementResponse = dto.respuestaGerencia.orEmpty(),
+                        estimatedArrivalDate = dto.fechaEstimadaLlegada.orEmpty(),
+                        enabledInWarehouse = dto.habilitadoEnBodega,
+                        syncStatus = SyncStatus.SYNCED,
+                        syncError = "",
+                        updatedAt = System.currentTimeMillis()
+                    )
+                } else {
+                    savedLocal.copy(
+                        syncStatus = SyncStatus.SYNCED,
+                        syncError = "",
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+                database.specialProductRequestDao().update(updated)
+                Result.success(updated)
+            } else {
+                val errBody = runCatching { resp.errorBody()?.string() }.getOrNull()
+                val msg = ApiErrorParser.parseHttpError(resp.code(), errBody)
+                val errored = savedLocal.copy(syncStatus = SyncStatus.ERROR, syncError = msg)
+                database.specialProductRequestDao().update(errored)
+                Result.failure(IllegalStateException(msg))
+            }
+        } catch (t: Throwable) {
+            val msg = ApiErrorParser.parseThrowable(t, sessionStore.getApiBaseUrl())
+            val errored = savedLocal.copy(syncStatus = SyncStatus.ERROR, syncError = msg)
+            database.specialProductRequestDao().update(errored)
+            Result.failure(IllegalStateException(msg, t))
+        }
+    }
+
+    private suspend fun upsertSpecialRequestFromDto(dto: SpecialProductRequestDto): SpecialProductRequestEntity {
+        val byUuid = dto.mobileUuid?.takeIf { it.isNotBlank() }?.let {
+            database.specialProductRequestDao().getByMobileUuid(it)
+        }
+        val byRemote = dto.id?.let { database.specialProductRequestDao().getByRemoteId(it) }
+        val existing = byUuid ?: byRemote
+        val parsedQty = Formatters.parseDecimal(dto.cantidadDeseada) ?: BigDecimal.ZERO
+        val now = System.currentTimeMillis()
+
+        return if (existing != null) {
+            val updated = existing.copy(
+                remoteId = dto.id ?: existing.remoteId,
+                code = dto.codigo.orEmpty().ifBlank { existing.code },
+                productId = dto.productoId ?: existing.productId,
+                productCode = dto.productoCodigo.orEmpty().ifBlank { existing.productCode },
+                productName = dto.productoNombre.ifBlank { existing.productName },
+                desiredQuantity = if (parsedQty > BigDecimal.ZERO) parsedQty else existing.desiredQuantity,
+                note = dto.nota.orEmpty().ifBlank { existing.note },
+                statusCode = dto.estado?.ifBlank { existing.statusCode } ?: existing.statusCode,
+                statusLabel = dto.estadoLabel?.ifBlank { existing.statusLabel } ?: existing.statusLabel,
+                managementResponse = dto.respuestaGerencia.orEmpty(),
+                estimatedArrivalDate = dto.fechaEstimadaLlegada.orEmpty(),
+                enabledInWarehouse = dto.habilitadoEnBodega,
+                syncStatus = SyncStatus.SYNCED,
+                syncError = "",
+                updatedAt = now
+            )
+            database.specialProductRequestDao().update(updated)
+            updated
+        } else {
+            val inserted = SpecialProductRequestEntity(
+                remoteId = dto.id,
+                code = dto.codigo.orEmpty(),
+                mobileUuid = dto.mobileUuid?.ifBlank { null } ?: UUID.randomUUID().toString(),
+                productId = dto.productoId,
+                productCode = dto.productoCodigo.orEmpty(),
+                productName = dto.productoNombre,
+                desiredQuantity = Formatters.scaleQuantity(parsedQty),
+                note = dto.nota.orEmpty(),
+                statusCode = dto.estado?.ifBlank { "pendiente" } ?: "pendiente",
+                statusLabel = dto.estadoLabel?.ifBlank { "Pendiente de Gerencia" } ?: "Pendiente de Gerencia",
+                managementResponse = dto.respuestaGerencia.orEmpty(),
+                estimatedArrivalDate = dto.fechaEstimadaLlegada.orEmpty(),
+                enabledInWarehouse = dto.habilitadoEnBodega,
+                syncStatus = SyncStatus.SYNCED,
+                createdAt = now,
+                updatedAt = now
+            )
+            val id = database.specialProductRequestDao().insert(inserted)
+            inserted.copy(id = id)
         }
     }
 }

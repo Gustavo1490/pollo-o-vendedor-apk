@@ -8,6 +8,8 @@ import com.google.gson.JsonParser
 import hn.pollorey.vendedorforaneo.BuildConfig
 import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
+import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductDto
+import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.ProductDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.ProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshRequest
@@ -59,6 +61,30 @@ class NetworkClient(
                         ProductsResponse(count = count, incremental = incremental, serverTime = serverTime, results = list)
                     }
                     else -> ProductsResponse()
+                }
+            }
+        )
+        .registerTypeAdapter(
+            GeneralProductsResponse::class.java,
+            JsonDeserializer { json, _, context ->
+                when {
+                    json.isJsonArray -> {
+                        val list = json.asJsonArray.mapNotNull { elem ->
+                            runCatching { context.deserialize<GeneralProductDto>(elem, GeneralProductDto::class.java) }.getOrNull()
+                        }
+                        GeneralProductsResponse(count = list.size, results = list)
+                    }
+                    json.isJsonObject -> {
+                        val obj = json.asJsonObject
+                        val arrayElem = listOf("results", "productos", "data")
+                            .firstNotNullOfOrNull { key -> obj.get(key)?.takeIf { it.isJsonArray }?.asJsonArray }
+                        val list = arrayElem?.mapNotNull { elem ->
+                            runCatching { context.deserialize<GeneralProductDto>(elem, GeneralProductDto::class.java) }.getOrNull()
+                        }.orEmpty()
+                        val count = obj.get("count")?.takeIf { it.isJsonPrimitive }?.asInt ?: list.size
+                        GeneralProductsResponse(count = count, results = list)
+                    }
+                    else -> GeneralProductsResponse()
                 }
             }
         )

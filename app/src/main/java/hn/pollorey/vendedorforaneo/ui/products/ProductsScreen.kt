@@ -47,6 +47,7 @@ import hn.pollorey.vendedorforaneo.core.utils.Formatters
 import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.repository.CatalogRepository
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
 
 @Composable
 fun ProductsScreen(
@@ -60,10 +61,15 @@ fun ProductsScreen(
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
     var bannerMessage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var showSpecialRequestModal by remember { mutableStateOf(false) }
 
-    val filtered = remember(products, searchQuery, selectedCategoryId) {
+    val availableInWarehouse = remember(products) {
+        products.filter { it.warehouseStock > BigDecimal.ZERO }
+    }
+
+    val filtered = remember(availableInWarehouse, searchQuery, selectedCategoryId) {
         val q = searchQuery.trim().lowercase()
-        products.filter { p ->
+        availableInWarehouse.filter { p ->
             (selectedCategoryId == null || p.categoryId == selectedCategoryId) &&
                 (q.isEmpty() ||
                     p.name.lowercase().contains(q) ||
@@ -133,7 +139,7 @@ fun ProductsScreen(
                 FilterChip(
                     selected = selectedCategoryId == null,
                     onClick = { selectedCategoryId = null },
-                    label = { Text("Todas (${products.size})") }
+                    label = { Text("Todas (${availableInWarehouse.size})") }
                 )
                 categories.forEach { cat ->
                     FilterChip(
@@ -150,29 +156,38 @@ fun ProductsScreen(
         }
 
         if (filtered.isEmpty()) {
-            EmptyStateCard(
-                icon = Icons.Default.Category,
-                title = "Sin productos descargados",
-                message = "Presione Actualizar con conexión a Django para descargar el catálogo oficial de Depósito Olanchito.",
-                actionLabel = "DESCARGAR CATÁLOGO",
-                onAction = {
-                    scope.launch {
-                        isSyncing = true
-                        try {
-                            val res = catalogRepository.syncCatalogFromServer(forceFull = true)
-                            bannerMessage = if (res.isSuccess) {
-                                (res.getOrNull() ?: "Catálogo descargado.") to false
-                            } else {
-                                (res.exceptionOrNull()?.message ?: "Error al descargar.") to true
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EmptyStateCard(
+                    icon = Icons.Default.Category,
+                    title = if (searchQuery.isBlank()) "Sin productos disponibles en bodega" else "Sin resultados en bodega",
+                    message = if (searchQuery.isBlank()) {
+                        "Presione Actualizar con conexión a Django para descargar los productos disponibles en Bodega."
+                    } else {
+                        "No se encontraron productos con existencia en bodega para \"$searchQuery\"."
+                    },
+                    actionLabel = "DESCARGAR CATÁLOGO",
+                    onAction = {
+                        scope.launch {
+                            isSyncing = true
+                            try {
+                                val res = catalogRepository.syncCatalogFromServer(forceFull = true)
+                                bannerMessage = if (res.isSuccess) {
+                                    (res.getOrNull() ?: "Catálogo descargado.") to false
+                                } else {
+                                    (res.exceptionOrNull()?.message ?: "Error al descargar.") to true
+                                }
+                            } catch (_: Throwable) {
+                                bannerMessage = "Error al descargar catálogo." to true
+                            } finally {
+                                isSyncing = false
                             }
-                        } catch (_: Throwable) {
-                            bannerMessage = "Error al descargar catálogo." to true
-                        } finally {
-                            isSyncing = false
                         }
                     }
-                }
-            )
+                )
+                UnavailableProductRequestButton(
+                    onClick = { showSpecialRequestModal = true }
+                )
+            }
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -181,8 +196,22 @@ fun ProductsScreen(
                 items(filtered, key = { it.id }) { product ->
                     CatalogProductCard(product = product)
                 }
+                item {
+                    UnavailableProductRequestButton(
+                        onClick = { showSpecialRequestModal = true }
+                    )
+                }
             }
         }
+    }
+
+    if (showSpecialRequestModal) {
+        SpecialProductRequestModal(
+            catalogRepository = catalogRepository,
+            initialSearchQuery = searchQuery,
+            onDismiss = { showSpecialRequestModal = false },
+            onCatalogRefreshed = { msg -> bannerMessage = msg to false }
+        )
     }
 }
 

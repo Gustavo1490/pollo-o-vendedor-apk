@@ -66,6 +66,8 @@ import hn.pollorey.vendedorforaneo.domain.model.RouteStatus
 import hn.pollorey.vendedorforaneo.domain.model.TransferRequestItem
 import hn.pollorey.vendedorforaneo.domain.model.UnitOfMeasure
 import hn.pollorey.vendedorforaneo.domain.model.WorkModality
+import hn.pollorey.vendedorforaneo.ui.products.SpecialProductRequestModal
+import hn.pollorey.vendedorforaneo.ui.products.UnavailableProductRequestButton
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -105,6 +107,7 @@ fun TruckLoadScreen(
     val quantityInputs = remember { mutableStateMapOf<Long, String>() }
 
     var feedbackBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var showSpecialRequestModal by remember { mutableStateOf(false) }
 
     fun refreshAll() {
         scope.launch {
@@ -139,19 +142,24 @@ fun TruckLoadScreen(
     val effectiveCatalog = remember(catalogStock, downloadedCatalog) {
         val byId = linkedMapOf<Long, RequestWarehouseStockDto>()
         for (item in catalogStock) {
-            byId[item.id] = item
+            val stock = Formatters.parseDecimal(item.stockDisponible) ?: BigDecimal.ZERO
+            if (stock > BigDecimal.ZERO) {
+                byId[item.id] = item
+            }
         }
         for (prod in downloadedCatalog) {
-            val remoteId = prod.remoteId ?: prod.id
-            if (!byId.containsKey(remoteId)) {
-                byId[remoteId] = RequestWarehouseStockDto(
-                    id = remoteId,
-                    codigo = prod.code,
-                    nombre = prod.name,
-                    unidad = prod.unitOfMeasure.apiCode,
-                    categoriaNombre = prod.categoryName,
-                    stockDisponible = Formatters.apiDecimal3(prod.warehouseStock)
-                )
+            if (prod.warehouseStock > BigDecimal.ZERO) {
+                val remoteId = prod.remoteId ?: prod.id
+                if (!byId.containsKey(remoteId)) {
+                    byId[remoteId] = RequestWarehouseStockDto(
+                        id = remoteId,
+                        codigo = prod.code,
+                        nombre = prod.name,
+                        unidad = prod.unitOfMeasure.apiCode,
+                        categoriaNombre = prod.categoryName,
+                        stockDisponible = Formatters.apiDecimal3(prod.warehouseStock)
+                    )
+                }
             }
         }
         byId.values.toList()
@@ -296,10 +304,19 @@ fun TruckLoadScreen(
                 item {
                     EmptyStateCard(
                         icon = Icons.Default.LocalShipping,
-                        title = "Catálogo de bodega no cargado",
-                        message = "Conéctate a Django y presiona el botón de actualizar para consultar los productos del catálogo central.",
+                        title = if (searchQuery.isBlank()) "Sin productos disponibles en bodega" else "Sin resultados en bodega",
+                        message = if (searchQuery.isBlank()) {
+                            "Conéctate a Django y presiona el botón de actualizar para consultar los productos disponibles en Bodega."
+                        } else {
+                            "No se encontraron productos con existencia en bodega para \"$searchQuery\"."
+                        },
                         actionLabel = "CONSULTAR CATÁLOGO CENTRAL",
                         onAction = { refreshAll() }
+                    )
+                }
+                item {
+                    UnavailableProductRequestButton(
+                        onClick = { showSpecialRequestModal = true }
                     )
                 }
             } else {
@@ -424,6 +441,11 @@ fun TruckLoadScreen(
                         }
                     )
                 }
+                item {
+                    UnavailableProductRequestButton(
+                        onClick = { showSpecialRequestModal = true }
+                    )
+                }
             }
         } else {
             // TAB 1: SOLICITUDES DEL VENDEDOR Y CARGA CONFIRMADA POR BODEGA
@@ -481,6 +503,18 @@ fun TruckLoadScreen(
                 }
             }
         }
+    }
+
+    if (showSpecialRequestModal) {
+        SpecialProductRequestModal(
+            catalogRepository = catalogRepository,
+            initialSearchQuery = searchQuery,
+            onDismiss = { showSpecialRequestModal = false },
+            onCatalogRefreshed = { msg ->
+                feedbackBanner = msg to false
+                refreshAll()
+            }
+        )
     }
 }
 

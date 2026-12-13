@@ -21,6 +21,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteLoadItemEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.SellerSessionEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.SpecialProductRequestEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
 import hn.pollorey.vendedorforaneo.domain.model.DocumentType
 import hn.pollorey.vendedorforaneo.domain.model.PrintStatus
@@ -434,4 +435,22 @@ interface CxcPaymentDao {
         remotePaymentCode: String = "",
         syncedAt: Long? = null
     )
+}
+
+@Dao
+interface SpecialProductRequestDao {
+    @Query("SELECT * FROM special_product_requests ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<SpecialProductRequestEntity>>
+
+    @Query("SELECT * FROM special_product_requests WHERE mobileUuid = :mobileUuid LIMIT 1")
+    suspend fun getByMobileUuid(mobileUuid: String): SpecialProductRequestEntity?
+
+    @Query("SELECT * FROM special_product_requests WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: Long): SpecialProductRequestEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: SpecialProductRequestEntity): Long
+
+    @Update
+    suspend fun update(item: SpecialProductRequestEntity)
 }

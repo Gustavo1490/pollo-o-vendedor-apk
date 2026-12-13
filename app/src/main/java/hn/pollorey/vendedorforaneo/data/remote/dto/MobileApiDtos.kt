@@ -597,3 +597,58 @@ data class CxcPaymentBatchResponse(
     @SerializedName("server_time") val serverTime: String? = null,
     @SerializedName("results") val results: List<CxcPaymentSyncResultDto> = emptyList()
 )
+
+// =========================
+// 8. Productos Generales y Solicitudes Especiales a Gerencia
+// =========================
+
+data class GeneralProductDto(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("codigo") val codigo: String? = "",
+    @SerializedName("nombre", alternate = ["descripcion"]) val nombre: String = "",
+    @SerializedName("unidad", alternate = ["unidad_medida"]) val unidad: String? = "UN",
+    @SerializedName("categoria_nombre") val categoriaNombre: String? = "",
+    @SerializedName("precio_vigente") val precioVigente: String? = "0.00",
+    @SerializedName("existencia_bodega", alternate = ["stock_disponible"]) val existenciaBodega: String? = "0.000"
+)
+
+data class GeneralProductsResponse(
+    @SerializedName("count") val count: Int = 0,
+    @SerializedName("results") val results: List<GeneralProductDto> = emptyList()
+)
+
+data class SpecialProductRequestCreateBody(
+    @SerializedName("producto_id") val productoId: Long? = null,
+    @SerializedName("producto_codigo") val productoCodigo: String? = null,
+    @SerializedName("producto_nombre") val productoNombre: String,
+    @SerializedName("cantidad_deseada") val cantidadDeseada: String,
+    @SerializedName("nota") val nota: String = "",
+    @SerializedName("mobile_uuid") val mobileUuid: String = ""
+)
+
+data class SpecialProductRequestDto(
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("codigo") val codigo: String? = "",
+    @SerializedName("mobile_uuid") val mobileUuid: String? = "",
+    @SerializedName("producto_id") val productoId: Long? = null,
+    @SerializedName("producto_codigo") val productoCodigo: String? = "",
+    @SerializedName("producto_nombre") val productoNombre: String = "",
+    @SerializedName("cantidad_deseada") val cantidadDeseada: String = "0",
+    @SerializedName("nota") val nota: String? = "",
+    @SerializedName("estado") val estado: String? = "pendiente",
+    @SerializedName("estado_label") val estadoLabel: String? = "Pendiente de Gerencia",
+    @SerializedName("respuesta_gerencia") val respuestaGerencia: String? = "",
+    @SerializedName("fecha_estimada_llegada") val fechaEstimadaLlegada: String? = "",
+    @SerializedName("habilitado_en_bodega") val habilitadoEnBodega: Boolean = false,
+    @SerializedName("creado_en") val creadoEn: String? = "",
+    @SerializedName("actualizado_en") val actualizadoEn: String? = ""
+)
+
+data class SpecialProductRequestCreateResponse(
+    @SerializedName("detail") val detail: String? = null,
+    @SerializedName("solicitud") val solicitud: SpecialProductRequestDto? = null
+)
+
+data class SpecialProductRequestListResponse(
+    @SerializedName("results") val results: List<SpecialProductRequestDto> = emptyList()
+)

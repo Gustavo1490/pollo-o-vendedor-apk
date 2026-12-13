@@ -17,6 +17,7 @@ import hn.pollorey.vendedorforaneo.data.local.dao.PrinterConfigDao
 import hn.pollorey.vendedorforaneo.data.local.dao.ProductDao
 import hn.pollorey.vendedorforaneo.data.local.dao.RouteDao
 import hn.pollorey.vendedorforaneo.data.local.dao.SessionDao
+import hn.pollorey.vendedorforaneo.data.local.dao.SpecialProductRequestDao
 import hn.pollorey.vendedorforaneo.data.local.dao.SyncLogDao
 import hn.pollorey.vendedorforaneo.data.local.entity.CategoryEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.CustomerEntity
@@ -31,6 +32,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteLoadItemEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.SellerSessionEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.SpecialProductRequestEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
 
 @Database(
@@ -48,9 +50,10 @@ import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
         SyncLogEntity::class,
         LoadRequestEntity::class,
         ManagementTaskEntity::class,
-        CxcPaymentEntity::class
+        CxcPaymentEntity::class,
+        SpecialProductRequestEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -66,6 +69,7 @@ abstract class PolloReyDatabase : RoomDatabase() {
     abstract fun loadRequestDao(): LoadRequestDao
     abstract fun managementTaskDao(): ManagementTaskDao
     abstract fun cxcPaymentDao(): CxcPaymentDao
+    abstract fun specialProductRequestDao(): SpecialProductRequestDao
 
     /**
      * Limpia las tablas operativas al cerrar sesión o cambiar de servidor (Local <-> Producción),
@@ -83,6 +87,7 @@ abstract class PolloReyDatabase : RoomDatabase() {
                 db.execSQL("DELETE FROM load_requests")
                 db.execSQL("DELETE FROM management_tasks")
                 db.execSQL("DELETE FROM cxc_payments")
+                db.execSQL("DELETE FROM special_product_requests")
                 db.execSQL("DELETE FROM sync_logs")
             }
         }
@@ -318,13 +323,44 @@ abstract class PolloReyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS special_product_requests (
+                        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        remoteId INTEGER,
+                        code TEXT NOT NULL DEFAULT '',
+                        mobileUuid TEXT NOT NULL,
+                        productId INTEGER,
+                        productCode TEXT NOT NULL DEFAULT '',
+                        productName TEXT NOT NULL,
+                        desiredQuantity TEXT NOT NULL,
+                        note TEXT NOT NULL DEFAULT '',
+                        statusCode TEXT NOT NULL DEFAULT 'pendiente',
+                        statusLabel TEXT NOT NULL DEFAULT 'Pendiente de Gerencia',
+                        managementResponse TEXT NOT NULL DEFAULT '',
+                        estimatedArrivalDate TEXT NOT NULL DEFAULT '',
+                        enabledInWarehouse INTEGER NOT NULL DEFAULT 0,
+                        syncStatus TEXT NOT NULL DEFAULT 'PENDING',
+                        syncError TEXT NOT NULL DEFAULT '',
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_special_product_requests_mobileUuid ON special_product_requests(mobileUuid)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_special_product_requests_remoteId ON special_product_requests(remoteId)")
+            }
+        }
+
         fun create(context: Context): PolloReyDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 PolloReyDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         }
     }

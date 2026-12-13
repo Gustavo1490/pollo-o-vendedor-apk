@@ -12,6 +12,7 @@ import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentSyncResultDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentUploadRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.FinishRouteRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.FinishRouteResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.InvoiceBatchRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.InvoiceBatchResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.InvoiceSyncResultDto
@@ -29,6 +30,9 @@ import hn.pollorey.vendedorforaneo.data.remote.dto.ProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.ProfileResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestCreateBody
+import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestCreateResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestListResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.SyncStatusResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.TransferActionResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.TransferCreateRequest
@@ -147,4 +151,18 @@ interface MobileApiService {
 
     @POST("cxc/payments/batch/")
     suspend fun syncCxcPaymentsBatch(@Body request: CxcPaymentBatchRequest): Response<CxcPaymentBatchResponse>
+
+    // 9. Productos generales y solicitudes especiales a Gerencia
+    @GET("/api/movil/productos-generales/")
+    suspend fun searchGeneralProducts(
+        @Query("q") query: String? = null
+    ): Response<GeneralProductsResponse>
+
+    @GET("/api/movil/solicitudes-productos-especiales/")
+    suspend fun getSpecialProductRequests(): Response<SpecialProductRequestListResponse>
+
+    @POST("/api/movil/solicitudes-productos-especiales/")
+    suspend fun createSpecialProductRequest(
+        @Body request: SpecialProductRequestCreateBody
+    ): Response<SpecialProductRequestCreateResponse>
 }

@@ -354,3 +354,31 @@ data class CxcPaymentEntity(
     val remotePaymentId: Long? = null,
     val remotePaymentCode: String = ""
 )
+
+@Entity(
+    tableName = "special_product_requests",
+    indices = [
+        Index(value = ["mobileUuid"], unique = true),
+        Index(value = ["remoteId"])
+    ]
+)
+data class SpecialProductRequestEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val remoteId: Long? = null,
+    val code: String = "",
+    val mobileUuid: String,
+    val productId: Long? = null,
+    val productCode: String = "",
+    val productName: String,
+    val desiredQuantity: BigDecimal,
+    val note: String = "",
+    val statusCode: String = "pendiente",
+    val statusLabel: String = "Pendiente de Gerencia",
+    val managementResponse: String = "",
+    val estimatedArrivalDate: String = "",
+    val enabledInWarehouse: Boolean = false,
+    val syncStatus: SyncStatus = SyncStatus.PENDING,
+    val syncError: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
