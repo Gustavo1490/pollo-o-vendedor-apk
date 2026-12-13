@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,7 @@ fun LoginScreen(
     sessionStore: SecureSessionStore,
     connectivityMonitor: ConnectivityMonitor,
     pendingCount: Int = 0,
+    externalErrorMessage: String? = null,
     onLoginSuccess: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -88,8 +90,14 @@ fun LoginScreen(
     var devUrlInput by remember { mutableStateOf(sessionStore.getApiBaseUrl()) }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf(externalErrorMessage) }
     var isLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(externalErrorMessage) {
+        if (!externalErrorMessage.isNullOrBlank()) {
+            errorMessage = externalErrorMessage
+        }
+    }
 
     val canResumeOffline = savedSession?.offlineAuthorized == true && sessionRepository.hasOfflineAuthorizedSession()
 
@@ -203,7 +211,7 @@ fun LoginScreen(
                             value = devUrlInput,
                             onValueChange = { devUrlInput = it },
                             label = { Text("URL API Desarrollo") },
-                            placeholder = { Text("http://192.168.1.9:8000/api/mobile/v1/") },
+                            placeholder = { Text("https://www.depositoolanchito.com/api/mobile/v1/") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -296,23 +304,30 @@ fun LoginScreen(
                             isLoading = true
                             errorMessage = null
                             statusMessage = "Validando credenciales en servidor..."
-                            val loginRes = sessionRepository.loginOnline(username = username, password = password)
-                            if (loginRes.isSuccess) {
-                                val logged = loginRes.getOrThrow()
-                                statusMessage = "Descargando catálogo, solicitudes, encargos e inventario..."
-                                catalogRepository.syncCatalogFromServer(forceFull = false)
-                                routeRepository.fetchCentralWarehouseAndVehicleLoad(
-                                    sellerName = logged.sellerName,
-                                    vehicleLabel = logged.vehicleId
-                                )
-                                workflowRepository.fetchLoadRequestsFromServer()
-                                workflowRepository.fetchManagementTasksFromServer()
-                                isLoading = false
-                                onLoginSuccess()
-                            } else {
-                                isLoading = false
+                            try {
+                                val loginRes = sessionRepository.loginOnline(username = username, password = password)
+                                if (loginRes.isSuccess) {
+                                    val logged = loginRes.getOrThrow()
+                                    statusMessage = "Descargando catálogo, solicitudes, encargos e inventario..."
+                                    runCatching { catalogRepository.syncCatalogFromServer(forceFull = false) }
+                                    runCatching {
+                                        routeRepository.fetchCentralWarehouseAndVehicleLoad(
+                                            sellerName = logged.sellerName,
+                                            vehicleLabel = logged.vehicleId
+                                        )
+                                    }
+                                    runCatching { workflowRepository.fetchLoadRequestsFromServer() }
+                                    runCatching { workflowRepository.fetchManagementTasksFromServer() }
+                                    onLoginSuccess()
+                                } else {
+                                    statusMessage = null
+                                    errorMessage = loginRes.exceptionOrNull()?.message ?: "Error al iniciar sesión."
+                                }
+                            } catch (t: Throwable) {
                                 statusMessage = null
-                                errorMessage = loginRes.exceptionOrNull()?.message ?: "Error al iniciar sesión."
+                                errorMessage = "No se pudo completar el inicio de sesión. Intente de nuevo."
+                            } finally {
+                                isLoading = false
                             }
                         }
                     }

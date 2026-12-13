@@ -95,6 +95,7 @@ fun PolloReyRootApp(container: AppContainer) {
 
     val totalPending = pendingInvoices + pendingCustomers + pendingTasksSync + pendingFinishes + pendingCxcPayments
     val loggedInSession = session?.takeIf { it.isLoggedIn }
+    val sessionExpiredMessage by container.sessionExpiredMessage.collectAsState()
 
     if (loggedInSession == null) {
         LoginScreen(
@@ -105,7 +106,8 @@ fun PolloReyRootApp(container: AppContainer) {
             sessionStore = container.sessionStore,
             connectivityMonitor = container.connectivityMonitor,
             pendingCount = totalPending,
-            onLoginSuccess = {}
+            externalErrorMessage = sessionExpiredMessage,
+            onLoginSuccess = { container.clearSessionExpiredMessage() }
         )
         return
     }

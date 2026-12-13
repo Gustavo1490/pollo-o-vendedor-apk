@@ -107,12 +107,17 @@ fun HistoryScreen(
                         scope.launch {
                             isSyncing = true
                             syncFeedback = null
-                            val res = syncManager.retrySingleInvoice(selectedInvoice.invoice.id)
-                            isSyncing = false
-                            syncFeedback = if (res.isSuccess) {
-                                (res.getOrNull() ?: "Sincronización procesada.") to false
-                            } else {
-                                (res.exceptionOrNull()?.message ?: "No se pudo sincronizar.") to true
+                            try {
+                                val res = syncManager.retrySingleInvoice(selectedInvoice.invoice.id)
+                                syncFeedback = if (res.isSuccess) {
+                                    (res.getOrNull() ?: "Sincronización procesada.") to false
+                                } else {
+                                    (res.exceptionOrNull()?.message ?: "No se pudo sincronizar.") to true
+                                }
+                            } catch (_: Throwable) {
+                                syncFeedback = "No se pudo sincronizar la factura." to true
+                            } finally {
+                                isSyncing = false
                             }
                         }
                     },
@@ -120,16 +125,21 @@ fun HistoryScreen(
                         scope.launch {
                             isPrinting = true
                             printFeedback = null
-                            // La reimpresión NO genera otra factura ni descuenta inventario
-                            val res = printerManager.printInvoice(
-                                invoiceWithItems = selectedInvoice,
-                                isReprint = selectedInvoice.invoice.printCount > 0
-                            )
-                            isPrinting = false
-                            printFeedback = if (res.isSuccess) {
-                                "Reimpresión completada en Zebra ZQ320 sin generar otra operación." to false
-                            } else {
-                                (res.exceptionOrNull()?.message ?: "Error al reimprimir.") to true
+                            try {
+                                // La reimpresión NO genera otra factura ni descuenta inventario
+                                val res = printerManager.printInvoice(
+                                    invoiceWithItems = selectedInvoice,
+                                    isReprint = selectedInvoice.invoice.printCount > 0
+                                )
+                                printFeedback = if (res.isSuccess) {
+                                    "Reimpresión completada en Zebra ZQ320 sin generar otra operación." to false
+                                } else {
+                                    (res.exceptionOrNull()?.message ?: "No se pudo reimprimir el comprobante.") to true
+                                }
+                            } catch (_: Throwable) {
+                                printFeedback = "No se pudo reimprimir el comprobante." to true
+                            } finally {
+                                isPrinting = false
                             }
                         }
                     },
@@ -175,12 +185,17 @@ fun HistoryScreen(
                             scope.launch {
                                 isSyncing = true
                                 syncFeedback = null
-                                val res = syncManager.syncPendingOperations(includeCatalogRefresh = false)
-                                isSyncing = false
-                                syncFeedback = if (res.isSuccess) {
-                                    (res.getOrNull()?.message ?: "Sincronización completa.") to false
-                                } else {
-                                    (res.exceptionOrNull()?.message ?: "Error de sincronización.") to true
+                                try {
+                                    val res = syncManager.syncPendingOperations(includeCatalogRefresh = false)
+                                    syncFeedback = if (res.isSuccess) {
+                                        (res.getOrNull()?.message ?: "Sincronización completa.") to false
+                                    } else {
+                                        (res.exceptionOrNull()?.message ?: "Error de sincronización.") to true
+                                    }
+                                } catch (_: Throwable) {
+                                    syncFeedback = "No se pudo completar la sincronización." to true
+                                } finally {
+                                    isSyncing = false
                                 }
                             }
                         }

@@ -48,12 +48,20 @@ class LinkOsSdkTransport : ZebraPrinterTransport {
                 sdkConnection = connection
                 activeAddress = macAddress
                 Result.success(Unit)
+            } catch (se: SecurityException) {
+                closeQuietly()
+                Result.failure(IllegalStateException("Faltan permisos de Bluetooth para conectar con la impresora Zebra.", se))
             } catch (e: Exception) {
                 closeQuietly()
-                val causeMsg = e.cause?.message ?: e.message
-                Result.failure(
-                    IllegalStateException("Error al conectar con Zebra Link-OS SDK: $causeMsg", e)
-                )
+                val causeMsg = (e.cause?.message ?: e.message).orEmpty().lowercase()
+                val friendly = when {
+                    causeMsg.contains("paper out") -> "La impresora Zebra está sin papel."
+                    causeMsg.contains("head open") -> "La tapa de la impresora Zebra está abierta."
+                    causeMsg.contains("could not connect") || causeMsg.contains("timeout") ->
+                        "No se pudo conectar con la impresora Zebra. Verifique que esté encendida y cerca."
+                    else -> "No se pudo conectar con la impresora Zebra. Verifique que esté encendida y vinculada."
+                }
+                Result.failure(IllegalStateException(friendly, e))
             }
         }
     }
@@ -69,10 +77,20 @@ class LinkOsSdkTransport : ZebraPrinterTransport {
             try {
                 conn.javaClass.getMethod("write", ByteArray::class.java).invoke(conn, payload)
                 Result.success(Unit)
+            } catch (se: SecurityException) {
+                closeQuietly()
+                Result.failure(IllegalStateException("Faltan permisos de Bluetooth para imprimir en la impresora Zebra.", se))
             } catch (e: Exception) {
                 closeQuietly()
-                val causeMsg = e.cause?.message ?: e.message
-                Result.failure(IllegalStateException("Error de impresión Link-OS: $causeMsg", e))
+                val causeMsg = (e.cause?.message ?: e.message).orEmpty().lowercase()
+                val friendly = when {
+                    causeMsg.contains("paper out") -> "La impresora Zebra no tiene papel."
+                    causeMsg.contains("head open") -> "La tapa de la impresora Zebra está abierta."
+                    causeMsg.contains("broken pipe") || causeMsg.contains("connection") ->
+                        "Se perdió la conexión con la impresora Zebra. Verifique y reintente."
+                    else -> "No se pudo imprimir en la impresora Zebra. Puede reintentar o compartir por WhatsApp/PDF."
+                }
+                Result.failure(IllegalStateException(friendly, e))
             }
         }
     }

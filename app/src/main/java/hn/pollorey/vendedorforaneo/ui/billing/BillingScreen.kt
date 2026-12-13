@@ -873,50 +873,55 @@ fun BillingScreen(
                                 scope.launch {
                                     isSubmitting = true
                                     errorMessage = null
-                                    val effectiveCash = if (paymentMethod == PaymentMethod.EFECTIVO) {
-                                        if (cashReceivedAmount > BigDecimal.ZERO) cashReceivedAmount else totalToCharge
-                                    } else BigDecimal.ZERO
-                                    val effectiveChange = if (paymentMethod == PaymentMethod.EFECTIVO) {
-                                        Formatters.scaleMoney(effectiveCash.subtract(totalToCharge).coerceAtLeast(BigDecimal.ZERO))
-                                    } else BigDecimal.ZERO
+                                    try {
+                                        val effectiveCash = if (paymentMethod == PaymentMethod.EFECTIVO) {
+                                            if (cashReceivedAmount > BigDecimal.ZERO) cashReceivedAmount else totalToCharge
+                                        } else BigDecimal.ZERO
+                                        val effectiveChange = if (paymentMethod == PaymentMethod.EFECTIVO) {
+                                            Formatters.scaleMoney(effectiveCash.subtract(totalToCharge).coerceAtLeast(BigDecimal.ZERO))
+                                        } else BigDecimal.ZERO
 
-                                    val req = CreateInvoiceRequest(
-                                        routeId = currentRoute.id,
-                                        customerId = if (isCounterSale) null else selectedCustomer?.id,
-                                        remoteCustomerId = if (isCounterSale) null else selectedCustomer?.remoteId,
-                                        customerMobileUuid = if (isCounterSale) "" else selectedCustomer?.mobileUuid.orEmpty(),
-                                        customerName = if (isCounterSale) "CONSUMIDOR FINAL — CONTADO" else selectedCustomer?.name.orEmpty(),
-                                        customerRtn = if (isCounterSale) "00000000000000" else selectedCustomer?.identityOrRtn.orEmpty(),
-                                        isCounterSale = isCounterSale,
-                                        llevaCai = llevaCai,
-                                        documentType = if (llevaCai) DocumentType.FACTURA_CAI_DEMO else DocumentType.COMPROBANTE_INTERNO,
-                                        paymentMethod = paymentMethod,
-                                        paymentReference = if (paymentMethod == PaymentMethod.TRANSFERENCIA) paymentReference.trim() else "",
-                                        bankName = if (paymentMethod == PaymentMethod.TRANSFERENCIA) selectedBank else "",
-                                        discountPercent = discountPercent,
-                                        taxRatePercent = taxRatePercent,
-                                        cashReceived = effectiveCash,
-                                        changeGiven = effectiveChange,
-                                        items = cartLines.map { (loadItem, qty) ->
-                                            InvoiceLineRequest(
-                                                loadItemId = loadItem.id,
-                                                productId = loadItem.productId,
-                                                quantity = qty
-                                            )
+                                        val req = CreateInvoiceRequest(
+                                            routeId = currentRoute.id,
+                                            customerId = if (isCounterSale) null else selectedCustomer?.id,
+                                            remoteCustomerId = if (isCounterSale) null else selectedCustomer?.remoteId,
+                                            customerMobileUuid = if (isCounterSale) "" else selectedCustomer?.mobileUuid.orEmpty(),
+                                            customerName = if (isCounterSale) "CONSUMIDOR FINAL — CONTADO" else selectedCustomer?.name.orEmpty(),
+                                            customerRtn = if (isCounterSale) "00000000000000" else selectedCustomer?.identityOrRtn.orEmpty(),
+                                            isCounterSale = isCounterSale,
+                                            llevaCai = llevaCai,
+                                            documentType = if (llevaCai) DocumentType.FACTURA_CAI_DEMO else DocumentType.COMPROBANTE_INTERNO,
+                                            paymentMethod = paymentMethod,
+                                            paymentReference = if (paymentMethod == PaymentMethod.TRANSFERENCIA) paymentReference.trim() else "",
+                                            bankName = if (paymentMethod == PaymentMethod.TRANSFERENCIA) selectedBank else "",
+                                            discountPercent = discountPercent,
+                                            taxRatePercent = taxRatePercent,
+                                            cashReceived = effectiveCash,
+                                            changeGiven = effectiveChange,
+                                            items = cartLines.map { (loadItem, qty) ->
+                                                InvoiceLineRequest(
+                                                    loadItemId = loadItem.id,
+                                                    productId = loadItem.productId,
+                                                    quantity = qty
+                                                )
+                                            }
+                                        )
+                                        val res = routeRepository.createInvoiceAtomic(req)
+                                        if (res.isSuccess) {
+                                            val created = res.getOrThrow()
+                                            generatedInvoiceId = created.invoice.id
+                                            step = SaleStep.GENERATED_RECEIPT
+                                            if (!created.invoice.llevaCai && isOnline) {
+                                                SyncWorkScheduler.enqueueImmediateSync(context)
+                                                launch { syncManager.syncPendingOperations(includeCatalogRefresh = false) }
+                                            }
+                                        } else {
+                                            errorMessage = res.exceptionOrNull()?.message ?: "No se pudo emitir la venta."
                                         }
-                                    )
-                                    val res = routeRepository.createInvoiceAtomic(req)
-                                    isSubmitting = false
-                                    if (res.isSuccess) {
-                                        val created = res.getOrThrow()
-                                        generatedInvoiceId = created.invoice.id
-                                        step = SaleStep.GENERATED_RECEIPT
-                                        if (!created.invoice.llevaCai && isOnline) {
-                                            SyncWorkScheduler.enqueueImmediateSync(context)
-                                            launch { syncManager.syncPendingOperations(includeCatalogRefresh = false) }
-                                        }
-                                    } else {
-                                        errorMessage = res.exceptionOrNull()?.message ?: "No se pudo emitir la venta."
+                                    } catch (_: Throwable) {
+                                        errorMessage = "No se pudo emitir la venta. Intente de nuevo."
+                                    } finally {
+                                        isSubmitting = false
                                     }
                                 }
                             },
@@ -1041,17 +1046,22 @@ fun BillingScreen(
                                         scope.launch {
                                             isPrinting = true
                                             receiptFeedback = null
-                                            val res = if (printerState is PrinterConnectionState.Connected) {
-                                                printerManager.printInvoice(doc, isReprint = false)
-                                                    .map { "Comprobante impreso en Zebra ZQ320." }
-                                            } else {
-                                                printerManager.printEscPosReceipt(doc, isReprint = false)
-                                            }
-                                            isPrinting = false
-                                            receiptFeedback = if (res.isSuccess) {
-                                                (res.getOrNull() ?: "Impresión completada.") to false
-                                            } else {
-                                                (res.exceptionOrNull()?.message ?: "Error al imprimir.") to true
+                                            try {
+                                                val res = if (printerState is PrinterConnectionState.Connected) {
+                                                    printerManager.printInvoice(doc, isReprint = false)
+                                                        .map { "Comprobante impreso en Zebra ZQ320." }
+                                                } else {
+                                                    printerManager.printEscPosReceipt(doc, isReprint = false)
+                                                }
+                                                receiptFeedback = if (res.isSuccess) {
+                                                    (res.getOrNull() ?: "Impresión completada.") to false
+                                                } else {
+                                                    (res.exceptionOrNull()?.message ?: "No se pudo imprimir. Puede reintentar o compartir por WhatsApp/PDF.") to true
+                                                }
+                                            } catch (_: Throwable) {
+                                                receiptFeedback = "No se pudo imprimir. Puede reintentar o compartir por WhatsApp/PDF." to true
+                                            } finally {
+                                                isPrinting = false
                                             }
                                         }
                                     }

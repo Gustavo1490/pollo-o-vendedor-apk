@@ -1,6 +1,7 @@
 package hn.pollorey.vendedorforaneo.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import hn.pollorey.vendedorforaneo.BuildConfig
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
@@ -13,16 +14,20 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import okhttp3.logging.HttpLoggingInterceptor
+import org.json.JSONException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 class NetworkClient(
-    private val sessionStore: SecureSessionStore
+    private val sessionStore: SecureSessionStore,
+    private val onSessionExpired: (() -> Unit)? = null
 ) {
     val gson: Gson = Gson()
 
@@ -92,9 +97,16 @@ class NetworkClient(
                 return null
             }
             if (responseCount(response) >= 2) {
+                sessionStore.clearTokens()
+                onSessionExpired?.invoke()
                 return null
             }
-            val refreshToken = sessionStore.getRefreshToken() ?: return null
+            val refreshToken = sessionStore.getRefreshToken()
+            if (refreshToken.isNullOrBlank()) {
+                sessionStore.clearTokens()
+                onSessionExpired?.invoke()
+                return null
+            }
             val failedHeader = response.request.header("Authorization")
 
             synchronized(refreshLock) {
@@ -121,6 +133,8 @@ class NetworkClient(
                         .header("Authorization", "Bearer $newAccess")
                         .build()
                 } else {
+                    sessionStore.clearTokens()
+                    onSessionExpired?.invoke()
                     null
                 }
             }
@@ -164,9 +178,69 @@ class NetworkClient(
 }
 
 object ApiErrorParser {
+    private val englishTechnicalMarkers = listOf(
+        "exception", "unable to", "failed to", "java.", "javax.", "okhttp",
+        "retrofit", "socket", "unexpected end", "end of input", "expected begin_object",
+        "cleartext", "handshake", "eof", "broken pipe", "connection reset",
+        "software caused connection abort", "network is unreachable"
+    )
+
+    fun translateServerMessage(raw: String?): String {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isEmpty()) return "Error de comunicación con el servidor."
+        val lower = clean.lowercase()
+        return when {
+            lower.contains("given token not valid") ||
+                lower.contains("token is invalid or expired") ||
+                lower.contains("token has expired") ||
+                lower.contains("token_not_valid") ||
+                lower.contains("authentication credentials were not provided") ||
+                lower.contains("invalid token") ->
+                "Tu sesión expiró. Vuelve a ingresar con tu usuario."
+
+            lower.contains("no active account found") ||
+                lower.contains("unable to log in with provided credentials") ||
+                lower.contains("invalid credentials") ->
+                "Usuario o contraseña incorrectos."
+
+            lower.contains("user not found") ->
+                "Usuario no encontrado en el sistema."
+
+            lower.contains("permission denied") ||
+                lower.contains("do not have permission") ->
+                "Tu usuario no tiene permisos para esta operación."
+
+            lower == "not found" || lower == "not found." ->
+                "Recurso no encontrado en el servidor."
+
+            lower == "bad request" || lower == "bad request." ->
+                "Datos inválidos. Verifica la información e intenta de nuevo."
+
+            lower.contains("internal server error") || lower == "server error" ->
+                "Error interno en el servidor. Intenta de nuevo en unos momentos."
+
+            lower.contains("unable to resolve host") ||
+                lower.contains("failed to connect") ||
+                lower.contains("connection refused") ||
+                lower.contains("network is unreachable") ->
+                "No hay conexión con el servidor. Verifica tus datos móviles o Wi-Fi."
+
+            lower.contains("timeout") || lower.contains("timed out") ->
+                "Tiempo de espera agotado por señal débil. Intenta de nuevo."
+
+            lower.contains("json") && (lower.contains("parse") || lower.contains("syntax") || lower.contains("error")) ->
+                "Respuesta inválida del servidor. Intenta nuevamente."
+
+            englishTechnicalMarkers.any { lower.contains(it) } ->
+                "Error de comunicación con el servidor. Intenta nuevamente."
+
+            else -> clean
+        }
+    }
+
     fun parseHttpError(code: Int, rawBody: String?): String {
         if (!rawBody.isNullOrBlank()) {
-            runCatching {
+            val extracted = runCatching {
                 val elem = JsonParser.parseString(rawBody)
                 if (elem.isJsonObject) {
                     val obj = elem.asJsonObject
@@ -174,37 +248,48 @@ object ApiErrorParser {
                         .firstNotNullOfOrNull { key ->
                             obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
                         }
-                    if (direct != null) return direct
+                    if (direct != null) return@runCatching translateServerMessage(direct)
 
                     val fieldMessages = obj.entrySet().mapNotNull { (k, v) ->
                         when {
-                            v.isJsonPrimitive -> "$k: ${v.asString}"
-                            v.isJsonArray && v.asJsonArray.size() > 0 -> "$k: ${v.asJsonArray[0].asString}"
+                            v.isJsonPrimitive -> "$k: ${translateServerMessage(v.asString)}"
+                            v.isJsonArray && v.asJsonArray.size() > 0 -> "$k: ${translateServerMessage(v.asJsonArray[0].asString)}"
                             else -> null
                         }
                     }
-                    if (fieldMessages.isNotEmpty()) return fieldMessages.joinToString("\n")
+                    if (fieldMessages.isNotEmpty()) return@runCatching fieldMessages.joinToString("\n")
                 }
-            }
+                null
+            }.getOrNull()
+            if (!extracted.isNullOrBlank()) return extracted
         }
         return when (code) {
             400 -> "Solicitud rechazada por validación del servidor (400)."
-            401 -> "Sesión vencida o credenciales inválidas (401)."
+            401 -> "Tu sesión expiró. Vuelve a ingresar con tu usuario."
             403 -> "Tu usuario no tiene permisos para esta operación móvil (403)."
             404 -> "Recurso no encontrado en el servidor (404)."
             409 -> "Conflicto detectado por el servidor (409)."
-            in 500..599 -> "Error interno en el servidor Django ($code)."
+            in 500..599 -> "Error interno en el servidor ($code). Intenta de nuevo en unos momentos."
             else -> "Error de comunicación HTTP ($code)."
         }
     }
 
-    fun parseThrowable(t: Throwable, apiBaseUrl: String): String {
+    fun parseThrowable(t: Throwable, @Suppress("UNUSED_PARAMETER") apiBaseUrl: String): String {
         return when (t) {
-            is ConnectException -> "No se pudo conectar al servidor ($apiBaseUrl). Verifique que el teléfono y la Mac estén en la misma red Wi-Fi y Django corra en 0.0.0.0:8000."
-            is SocketTimeoutException -> "Tiempo de espera agotado al contactar el servidor ($apiBaseUrl)."
-            is UnknownHostException -> "No se pudo resolver la dirección del servidor ($apiBaseUrl)."
-            is IOException -> "Sin conexión con el servidor: ${t.message ?: "error de red"}"
-            else -> t.message ?: "Error inesperado al comunicarse con el servidor."
+            is ConnectException -> "No se pudo conectar con el servidor. Verifica tu señal de datos móviles o Wi-Fi."
+            is SocketTimeoutException -> "Tiempo de espera agotado por señal débil. Intenta de nuevo."
+            is UnknownHostException -> "Sin conexión a internet o no se puede ubicar el servidor. Revisa tus datos móviles."
+            is SSLException -> "Error de conexión segura (SSL). Verifica la fecha y hora del teléfono."
+            is JsonParseException, is JSONException, is EOFException -> "Respuesta inválida o incompleta del servidor. Intenta de nuevo."
+            is IOException -> "Sin conexión estable con el servidor. La operación se guardará localmente si aplica."
+            else -> {
+                val msg = t.message?.trim()
+                if (!msg.isNullOrBlank() && (t is IllegalStateException || t is IllegalArgumentException)) {
+                    translateServerMessage(msg)
+                } else {
+                    "Error inesperado al comunicarse con el servidor."
+                }
+            }
         }
     }
 }

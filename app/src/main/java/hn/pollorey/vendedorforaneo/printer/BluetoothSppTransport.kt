@@ -74,7 +74,7 @@ class BluetoothSppTransport(
                 )
             } catch (e: Exception) {
                 closeQuietly()
-                Result.failure(IllegalStateException("Error de conexión Bluetooth: ${e.message}", e))
+                Result.failure(IllegalStateException("No se pudo conectar con la impresora Bluetooth. Verifique que esté encendida y vinculada.", e))
             }
         }
     }
@@ -118,16 +118,20 @@ class BluetoothSppTransport(
                 out.flush()
                 delay(250L)
                 Result.success(Unit)
+            } catch (se: SecurityException) {
+                closeQuietly()
+                Result.failure(IllegalStateException("Faltan permisos de Bluetooth para enviar datos a la impresora.", se))
             } catch (e: IOException) {
                 closeQuietly()
                 Result.failure(
                     IllegalStateException(
-                        "Se perdió la conexión durante la impresión. Verifique la impresora y reintente sin generar otra factura.",
+                        "Se perdió la conexión durante la impresión. Verifique que la impresora esté encendida y con papel, y reintente sin generar otra factura.",
                         e
                     )
                 )
             } catch (e: Exception) {
-                Result.failure(IllegalStateException("Error enviando datos a la impresora: ${e.message}", e))
+                closeQuietly()
+                Result.failure(IllegalStateException("No se pudo imprimir el comprobante. Puede reintentar o compartir por WhatsApp/PDF.", e))
             }
         }
     }

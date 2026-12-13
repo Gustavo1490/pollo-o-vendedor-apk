@@ -187,17 +187,19 @@ class SyncManager(
                     }
                 }
 
-                // PASO 5: Refrescar estado oficial desde Django si se solicitó
+                // PASO 5: Refrescar estado oficial desde Django si se solicitó (no bloquea el resumen si falla por señal débil)
                 if (includeCatalogRefresh) {
-                    catalogRepository.syncCatalogFromServer(forceFull = false)
-                    workflowRepository.fetchLoadRequestsFromServer()
-                    workflowRepository.fetchManagementTasksFromServer()
+                    runCatching { catalogRepository.syncCatalogFromServer(forceFull = false) }
+                    runCatching { workflowRepository.fetchLoadRequestsFromServer() }
+                    runCatching { workflowRepository.fetchManagementTasksFromServer() }
                     val session = database.sessionDao().getSession()
                     if (session != null) {
-                        routeRepository.fetchCentralWarehouseAndVehicleLoad(
-                            sellerName = session.sellerName,
-                            vehicleLabel = session.vehicleId
-                        )
+                        runCatching {
+                            routeRepository.fetchCentralWarehouseAndVehicleLoad(
+                                sellerName = session.sellerName,
+                                vehicleLabel = session.vehicleId
+                            )
+                        }
                     }
                 }
 
@@ -263,7 +265,7 @@ class SyncManager(
 
     suspend fun retrySingleInvoice(invoiceId: Long): Result<String> {
         if (!connectivityMonitor.refreshNow()) {
-            return Result.failure(IllegalStateException("Sin conexión. Conecte a Wi-Fi para reintentar."))
+            return Result.failure(IllegalStateException("Sin conexión a internet. Se reintentará al recuperar señal."))
         }
         return syncMutex.withLock {
             _isSyncing.value = true
@@ -373,8 +375,9 @@ class SyncManager(
                 log("FACTURA", inv.clientUuid, SyncStatus.SYNCED, res.message ?: "Sincronizada (${res.codigo}).")
             }
             "conflict" -> {
+                val translated = res.message?.let { ApiErrorParser.translateServerMessage(it) }
                 val msg = buildString {
-                    append(res.message ?: "Conflicto de sincronización en servidor.")
+                    append(translated ?: "Conflicto de sincronización en servidor.")
                     if (res.incidentId != null) append(" (Incidente #${res.incidentId})")
                 }
                 database.invoiceDao().updateSyncState(
@@ -386,8 +389,9 @@ class SyncManager(
                 log("FACTURA", inv.clientUuid, SyncStatus.CONFLICT, msg)
             }
             else -> {
-                val reasonSuffix = res.reason?.let { " [$it]" }.orEmpty()
-                val msg = (res.message ?: "Rechazada por el servidor.") + reasonSuffix
+                val translated = res.message?.let { ApiErrorParser.translateServerMessage(it) }
+                val reasonSuffix = res.reason?.let { " [${ApiErrorParser.translateServerMessage(it)}]" }.orEmpty()
+                val msg = (translated ?: "Rechazada por el servidor.") + reasonSuffix
                 database.invoiceDao().updateSyncState(
                     invoiceId = inv.id,
                     status = SyncStatus.ERROR,

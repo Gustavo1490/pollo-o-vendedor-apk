@@ -211,20 +211,30 @@ class ZebraPrinterManager(
 
     suspend fun printTestPage(sellerName: String, vehicleId: String): Result<Unit> {
         val cfg = configRepository.getConfig()
-        val ensureConnected = ensurePrinterConnected(cfg)
-        if (ensureConnected.isFailure) return ensureConnected
+        return try {
+            val ensureConnected = ensurePrinterConnected(cfg)
+            if (ensureConnected.isFailure) return ensureConnected
 
-        _connectionState.value = PrinterConnectionState.Printing("Imprimiendo página de prueba...")
-        val lines = ReceiptLayoutEngine.buildTestPageLines(
-            sellerName = sellerName,
-            vehicleId = vehicleId,
-            driverName = activeTransport.driverName,
-            language = cfg.language
-        )
-        val bytes = ReceiptLayoutEngine.buildPrinterPayload(lines, cfg.language)
-        val result = activeTransport.sendBytes(bytes)
-        restoreStateAfterPrint(cfg, result)
-        return result
+            _connectionState.value = PrinterConnectionState.Printing("Imprimiendo página de prueba...")
+            val lines = ReceiptLayoutEngine.buildTestPageLines(
+                sellerName = sellerName,
+                vehicleId = vehicleId,
+                driverName = activeTransport.driverName,
+                language = cfg.language
+            )
+            val bytes = ReceiptLayoutEngine.buildPrinterPayload(lines, cfg.language)
+            val result = activeTransport.sendBytes(bytes)
+            restoreStateAfterPrint(cfg, result)
+            result
+        } catch (se: SecurityException) {
+            val fail = Result.failure<Unit>(IllegalStateException("Faltan permisos de Bluetooth para imprimir.", se))
+            restoreStateAfterPrint(cfg, fail)
+            fail
+        } catch (t: Throwable) {
+            val fail = Result.failure<Unit>(IllegalStateException("No se pudo imprimir la página de prueba.", t))
+            restoreStateAfterPrint(cfg, fail)
+            fail
+        }
     }
 
     /**
@@ -235,31 +245,43 @@ class ZebraPrinterManager(
         isReprint: Boolean
     ): Result<Unit> {
         val cfg = configRepository.getConfig()
-        val ensureConnected = ensurePrinterConnected(cfg)
-        if (ensureConnected.isFailure) {
+        return try {
+            val ensureConnected = ensurePrinterConnected(cfg)
+            if (ensureConnected.isFailure) {
+                routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
+                return ensureConnected
+            }
+
+            _connectionState.value = PrinterConnectionState.Printing(
+                if (isReprint) "Reimprimiendo ${invoiceWithItems.invoice.documentNumber}..."
+                else "Imprimiendo ${invoiceWithItems.invoice.documentNumber}..."
+            )
+
+            val lines = ReceiptLayoutEngine.buildInvoiceLines(
+                invoiceWithItems = invoiceWithItems,
+                fiscalConfig = fiscalConfigProvider.getConfig(),
+                isReprint = isReprint
+            )
+            val payload = ReceiptLayoutEngine.buildPrinterPayload(lines, cfg.language)
+            val sendResult = activeTransport.sendBytes(payload)
+
+            routeRepository.recordPrintAttempt(
+                invoiceId = invoiceWithItems.invoice.id,
+                success = sendResult.isSuccess
+            )
+            restoreStateAfterPrint(cfg, sendResult)
+            sendResult
+        } catch (se: SecurityException) {
             routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
-            return ensureConnected
+            val fail = Result.failure<Unit>(IllegalStateException("Faltan permisos de Bluetooth para imprimir.", se))
+            restoreStateAfterPrint(cfg, fail)
+            fail
+        } catch (t: Throwable) {
+            routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
+            val fail = Result.failure<Unit>(IllegalStateException("No se pudo imprimir el comprobante. Puede reintentar o compartir por WhatsApp/PDF.", t))
+            restoreStateAfterPrint(cfg, fail)
+            fail
         }
-
-        _connectionState.value = PrinterConnectionState.Printing(
-            if (isReprint) "Reimprimiendo ${invoiceWithItems.invoice.documentNumber}..."
-            else "Imprimiendo ${invoiceWithItems.invoice.documentNumber}..."
-        )
-
-        val lines = ReceiptLayoutEngine.buildInvoiceLines(
-            invoiceWithItems = invoiceWithItems,
-            fiscalConfig = fiscalConfigProvider.getConfig(),
-            isReprint = isReprint
-        )
-        val payload = ReceiptLayoutEngine.buildPrinterPayload(lines, cfg.language)
-        val sendResult = activeTransport.sendBytes(payload)
-
-        routeRepository.recordPrintAttempt(
-            invoiceId = invoiceWithItems.invoice.id,
-            success = sendResult.isSuccess
-        )
-        restoreStateAfterPrint(cfg, sendResult)
-        return sendResult
     }
 
     /**
@@ -279,36 +301,44 @@ class ZebraPrinterManager(
             return Result.failure(IllegalStateException("Active el Bluetooth del teléfono para imprimir."))
         }
 
-        val cfg = configRepository.getConfig()
-        val bonded = runCatching { adapter.bondedDevices.orEmpty().toList() }.getOrDefault(emptyList())
-        val targetMac = cfg.macAddress.takeIf { it.isNotBlank() }
-            ?: bonded.firstOrNull { dev ->
-                val n = runCatching { dev.name }.getOrNull().orEmpty().uppercase()
-                n.contains("POS") || n.contains("PRINTER") || n.contains("MPT") || n.contains("RPP") || n.contains("ZQ") || n.contains("ZEBRA") || n.contains("XP-") || n.contains("BT")
-            }?.address
-            ?: bonded.firstOrNull()?.address
+        return try {
+            val cfg = configRepository.getConfig()
+            val bonded = runCatching { adapter.bondedDevices.orEmpty().toList() }.getOrDefault(emptyList())
+            val targetMac = cfg.macAddress.takeIf { it.isNotBlank() }
+                ?: bonded.firstOrNull { dev ->
+                    val n = runCatching { dev.name }.getOrNull().orEmpty().uppercase()
+                    n.contains("POS") || n.contains("PRINTER") || n.contains("MPT") || n.contains("RPP") || n.contains("ZQ") || n.contains("ZEBRA") || n.contains("XP-") || n.contains("BT")
+                }?.address
+                ?: bonded.firstOrNull()?.address
 
-        if (targetMac.isNullOrBlank()) {
-            return Result.failure(IllegalStateException("No hay impresora térmica Bluetooth vinculada en el teléfono."))
-        }
-
-        if (!sppTransport.isConnected()) {
-            val conn = sppTransport.connect(targetMac)
-            if (conn.isFailure) {
-                routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
-                return Result.failure(conn.exceptionOrNull() ?: IllegalStateException("No se pudo conectar a la impresora Bluetooth."))
+            if (targetMac.isNullOrBlank()) {
+                return Result.failure(IllegalStateException("No hay impresora térmica Bluetooth vinculada en el teléfono."))
             }
-        }
 
-        val lines = ReceiptLayoutEngine.buildInvoiceLines(
-            invoiceWithItems = invoiceWithItems,
-            fiscalConfig = fiscalConfigProvider.getConfig(),
-            isReprint = isReprint
-        )
-        val escPosBytes = ReceiptLayoutEngine.renderEscPos(lines)
-        val sendRes = sppTransport.sendBytes(escPosBytes)
-        routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = sendRes.isSuccess)
-        return sendRes.map { "Comprobante enviado a impresora térmica Bluetooth ($targetMac)." }
+            if (!sppTransport.isConnected()) {
+                val conn = sppTransport.connect(targetMac)
+                if (conn.isFailure) {
+                    routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
+                    return Result.failure(conn.exceptionOrNull() ?: IllegalStateException("No se pudo conectar a la impresora Bluetooth."))
+                }
+            }
+
+            val lines = ReceiptLayoutEngine.buildInvoiceLines(
+                invoiceWithItems = invoiceWithItems,
+                fiscalConfig = fiscalConfigProvider.getConfig(),
+                isReprint = isReprint
+            )
+            val escPosBytes = ReceiptLayoutEngine.renderEscPos(lines)
+            val sendRes = sppTransport.sendBytes(escPosBytes)
+            routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = sendRes.isSuccess)
+            sendRes.map { "Comprobante enviado a impresora térmica Bluetooth ($targetMac)." }
+        } catch (se: SecurityException) {
+            routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
+            Result.failure(IllegalStateException("Faltan permisos de Bluetooth para imprimir.", se))
+        } catch (t: Throwable) {
+            routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
+            Result.failure(IllegalStateException("No se pudo imprimir el comprobante. Puede reintentar o compartir por WhatsApp/PDF.", t))
+        }
     }
 
     private suspend fun ensurePrinterConnected(cfg: PrinterConfigEntity): Result<Unit> {

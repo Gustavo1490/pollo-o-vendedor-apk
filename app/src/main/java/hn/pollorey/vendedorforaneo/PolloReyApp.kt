@@ -20,13 +20,30 @@ import hn.pollorey.vendedorforaneo.printer.ZebraPrinterManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
+    private val containerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _sessionExpiredMessage = MutableStateFlow<String?>(null)
+    val sessionExpiredMessage: StateFlow<String?> = _sessionExpiredMessage.asStateFlow()
+
+    fun clearSessionExpiredMessage() {
+        _sessionExpiredMessage.value = null
+    }
+
     val database: PolloReyDatabase = PolloReyDatabase.create(application)
     val sessionStore: SecureSessionStore = SecureSessionStore(application)
     val connectivityMonitor: ConnectivityMonitor = ConnectivityMonitor(application)
-    val networkClient: NetworkClient = NetworkClient(sessionStore)
+    val networkClient: NetworkClient = NetworkClient(sessionStore) {
+        _sessionExpiredMessage.value = "Tu sesión expiró. Vuelve a ingresar con tu usuario."
+        containerScope.launch {
+            runCatching { database.sessionDao().logout() }
+        }
+    }
     val fiscalConfigProvider: FiscalDocumentConfigProvider = DemoFiscalDocumentConfigProvider()
 
     val sessionRepository: SessionRepository = SessionRepository(

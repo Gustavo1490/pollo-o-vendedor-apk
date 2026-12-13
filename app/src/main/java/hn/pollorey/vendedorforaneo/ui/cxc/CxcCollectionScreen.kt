@@ -282,28 +282,33 @@ fun CxcCollectionScreen(
                                 scope.launch {
                                     isSubmitting = true
                                     feedback = null
-                                    val res = cxcRepository.registerCxcPayment(
-                                        routeId = currentRoute?.id,
-                                        customer = cust,
-                                        amount = parsed,
-                                        paymentMethod = paymentMethod,
-                                        bankName = selectedBank,
-                                        paymentReference = paymentReference,
-                                        notes = notes
-                                    )
-                                    isSubmitting = false
-                                    if (res.isSuccess) {
-                                        val saved = res.getOrThrow()
-                                        feedback = "Abono de ${Formatters.money(saved.amount)} registrado para ${cust.name}." to false
-                                        selectedCustomer = null
-                                        amountInput = ""
-                                        paymentReference = ""
-                                        notes = ""
-                                        if (isOnline) {
-                                            SyncWorkScheduler.enqueueImmediateSync(context)
+                                    try {
+                                        val res = cxcRepository.registerCxcPayment(
+                                            routeId = currentRoute?.id,
+                                            customer = cust,
+                                            amount = parsed,
+                                            paymentMethod = paymentMethod,
+                                            bankName = selectedBank,
+                                            paymentReference = paymentReference,
+                                            notes = notes
+                                        )
+                                        if (res.isSuccess) {
+                                            val saved = res.getOrThrow()
+                                            feedback = "Abono de ${Formatters.money(saved.amount)} registrado para ${cust.name}." to false
+                                            selectedCustomer = null
+                                            amountInput = ""
+                                            paymentReference = ""
+                                            notes = ""
+                                            if (isOnline) {
+                                                SyncWorkScheduler.enqueueImmediateSync(context)
+                                            }
+                                        } else {
+                                            feedback = (res.exceptionOrNull()?.message ?: "Error al registrar abono.") to true
                                         }
-                                    } else {
-                                        feedback = (res.exceptionOrNull()?.message ?: "Error al registrar abono.") to true
+                                    } catch (_: Throwable) {
+                                        feedback = "No se pudo registrar el abono. Intente de nuevo." to true
+                                    } finally {
+                                        isSubmitting = false
                                     }
                                 }
                             },
