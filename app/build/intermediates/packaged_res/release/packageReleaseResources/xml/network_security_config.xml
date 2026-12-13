@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Producción: tráfico HTTP sin cifrar estrictamente deshabilitado (solo HTTPS) -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-</network-security-config>

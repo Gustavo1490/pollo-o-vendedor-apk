@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Pollo Rey Ruta</string>
-    <style name="Theme.PolloReyVendedorForaneo" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#991B1B</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-    </style>
-</resources>
