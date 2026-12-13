@@ -30,11 +30,12 @@ import java.math.BigDecimal
 class DomainAndReceiptTest {
 
     @Test
-    fun `solo existen formas de pago de contado sin credito y coinciden con contrato Django`() {
+    fun `formas de pago coinciden con contrato Django`() {
         val methods = PaymentMethod.entries
-        assertEquals(2, methods.size)
+        assertEquals(3, methods.size)
         assertEquals("efectivo", PaymentMethod.EFECTIVO.apiCode)
         assertEquals("transferencia", PaymentMethod.TRANSFERENCIA.apiCode)
+        assertEquals("credito", PaymentMethod.CREDITO.apiCode)
     }
 
     @Test

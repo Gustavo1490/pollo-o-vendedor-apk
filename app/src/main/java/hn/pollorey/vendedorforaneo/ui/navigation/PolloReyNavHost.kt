@@ -105,6 +105,7 @@ fun PolloReyRootApp(container: AppContainer) {
     val loggedInSession = session?.takeIf { it.isLoggedIn }
     val sessionExpiredMessage by container.sessionExpiredMessage.collectAsState()
     val forceUpdateState by container.appUpdateManager.requiredUpdate.collectAsState()
+    val isClockSkewed by container.serverTimeValidator.isClockSkewed.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val hasPendingOfflineData = (totalPending + conflictInvoices) > 0
@@ -129,6 +130,7 @@ fun PolloReyRootApp(container: AppContainer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 scope.launch {
+                    container.serverTimeValidator.revalidate()
                     container.appUpdateManager.checkForUpdate()
                     if (loggedInSession != null && isOnline && container.sessionStore.hasAuthenticatedOnline()) {
                         container.syncManager.syncPendingOperations(includeCatalogRefresh = true)
@@ -315,6 +317,8 @@ fun PolloReyRootApp(container: AppContainer) {
                     printerManager = container.printerManager,
                     syncManager = container.syncManager,
                     connectivityMonitor = container.connectivityMonitor,
+                    isClockSkewed = isClockSkewed,
+                    onRevalidateClock = { container.serverTimeValidator.revalidate() },
                     onGoToRouteStart = { navController.navigate(Routes.ROUTE_START) },
                     onGoToPrinterConfig = { navController.navigate(Routes.PRINTER) }
                 )

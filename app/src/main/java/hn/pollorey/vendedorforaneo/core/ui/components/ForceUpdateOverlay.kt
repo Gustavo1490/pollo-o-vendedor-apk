@@ -164,17 +164,35 @@ fun ForceUpdateOverlay(state: AppVersionState) {
                         textAlign = TextAlign.Center
                     )
 
-                    if (state.latestVersionName.isNotBlank()) {
-                        Surface(
-                            color = PolloReyColors.InfoBlue.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(10.dp)
+                    val cleanLatest = state.latestVersionName
+                        .trim()
+                        .removePrefix("v")
+                        .removePrefix("V")
+                        .ifBlank { state.minVersionCode.toString() }
+
+                    Surface(
+                        color = PolloReyColors.InfoBlue.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Nueva versión: ${state.latestVersionName} (actual: ${BuildConfig.VERSION_NAME})",
+                                text = "Tu versión actual: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PolloReyColors.TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Versión requerida: v$cleanLatest (código ${state.minVersionCode})",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = PolloReyColors.InfoBlue,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                textAlign = TextAlign.Center
                             )
                         }
                     }

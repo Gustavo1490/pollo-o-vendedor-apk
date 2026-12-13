@@ -49,7 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import hn.pollorey.vendedorforaneo.BuildConfig
 import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
 import hn.pollorey.vendedorforaneo.core.ui.components.ConfirmDialog
 import hn.pollorey.vendedorforaneo.core.ui.components.KpiTile
@@ -417,6 +419,16 @@ fun DashboardScreen(
             Spacer(Modifier.width(6.dp))
             Text("Cerrar sesión")
         }
+
+        Text(
+            text = "Versión instalada: v${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.bodySmall,
+            color = PolloReyColors.TextSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 8.dp)
+        )
 
         Spacer(Modifier.height(10.dp))
     }

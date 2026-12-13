@@ -94,7 +94,8 @@ enum class DocumentType(val displayName: String, val shortName: String, val apiC
 
 enum class PaymentMethod(val displayName: String, val apiCode: String) {
     EFECTIVO("Efectivo", "efectivo"),
-    TRANSFERENCIA("Transferencia bancaria", "transferencia")
+    TRANSFERENCIA("Transferencia bancaria", "transferencia"),
+    CREDITO("Crédito", "credito")
 }
 
 enum class PrintStatus(val displayName: String) {

@@ -1,5 +1,6 @@
 package hn.pollorey.vendedorforaneo.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -94,7 +95,8 @@ data class CustomerEntity(
     val cxcBalance: BigDecimal = BigDecimal.ZERO,
     val creditLimit: BigDecimal = BigDecimal.ZERO,
     val discountPercent: BigDecimal = BigDecimal.ZERO,
-    val isCashOnly: Boolean = true
+    val isCashOnly: Boolean = true,
+    @ColumnInfo(name = "credito_autorizado") val creditoAutorizado: Boolean = false
 )
 
 @Entity(tableName = "routes")

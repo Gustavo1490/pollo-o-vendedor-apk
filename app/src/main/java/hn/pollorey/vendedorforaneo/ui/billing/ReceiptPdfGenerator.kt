@@ -136,6 +136,7 @@ object ReceiptPdfGenerator {
                 if (inv.bankName.isNotBlank()) append(" (${inv.bankName})")
                 if (inv.paymentReference.isNotBlank()) append(" Ref: ${inv.paymentReference}")
             }
+            PaymentMethod.CREDITO -> "Crédito"
         }
         canvas.drawText("Pago: $payLabel", leftX, y, regularPaint)
         y += 10f

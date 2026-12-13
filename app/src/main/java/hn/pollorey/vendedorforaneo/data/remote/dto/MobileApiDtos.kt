@@ -175,7 +175,8 @@ data class CustomerDto(
     @SerializedName("saldo_pendiente") val saldoPendiente: String? = "0.00",
     @SerializedName("limite_credito") val limiteCredito: String? = "0.00",
     @SerializedName("descuento_porcentaje") val descuentoPorcentaje: String? = "0.00",
-    @SerializedName("solo_contado") val soloContado: Boolean = true
+    @SerializedName("solo_contado") val soloContado: Boolean = true,
+    @SerializedName("credito_autorizado") val creditoAutorizado: Boolean? = null
 )
 
 data class CustomersResponse(

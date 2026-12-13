@@ -8,6 +8,7 @@ import com.google.gson.JsonParser
 import hn.pollorey.vendedorforaneo.BuildConfig
 import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
+import hn.pollorey.vendedorforaneo.core.time.ServerTimeValidator
 import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.ProductDto
@@ -35,6 +36,7 @@ import javax.net.ssl.SSLException
 class NetworkClient(
     private val sessionStore: SecureSessionStore,
     private val serverConfigManager: ServerConfigManager,
+    private val serverTimeValidator: ServerTimeValidator = ServerTimeValidator(),
     private val onSessionExpired: (() -> Unit)? = null
 ) {
     val gson: Gson = GsonBuilder()
@@ -214,6 +216,15 @@ class NetworkClient(
         }
     }
 
+    private val serverClockInterceptor = Interceptor { chain ->
+        val response = chain.proceed(chain.request())
+        val serverDate = response.headers.getDate("Date")
+        if (serverDate != null) {
+            serverTimeValidator.onServerDateReceived(serverDate.time)
+        }
+        response
+    }
+
     private val okHttpClient: OkHttpClient by lazy {
         val logging = HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
@@ -221,6 +232,7 @@ class NetworkClient(
         OkHttpClient.Builder()
             .addInterceptor(dynamicBaseUrlInterceptor)
             .addInterceptor(authHeaderInterceptor)
+            .addInterceptor(serverClockInterceptor)
             .addInterceptor(logging)
             .authenticator(tokenAuthenticator)
             .connectTimeout(25, TimeUnit.SECONDS)

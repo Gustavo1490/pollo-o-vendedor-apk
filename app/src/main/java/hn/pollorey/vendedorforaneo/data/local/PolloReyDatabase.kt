@@ -53,7 +53,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
         CxcPaymentEntity::class,
         SpecialProductRequestEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -354,13 +354,20 @@ abstract class PolloReyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE customers ADD COLUMN credito_autorizado INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE customers SET credito_autorizado = CASE WHEN isCashOnly = 0 THEN 1 ELSE 0 END")
+            }
+        }
+
         fun create(context: Context): PolloReyDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 PolloReyDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
         }
     }

@@ -3,6 +3,7 @@ package hn.pollorey.vendedorforaneo.ui.billing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
@@ -50,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import hn.pollorey.vendedorforaneo.core.network.ConnectivityMonitor
 import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
+import hn.pollorey.vendedorforaneo.core.time.ServerTimeValidator
 import hn.pollorey.vendedorforaneo.core.ui.components.EmptyStateCard
 import hn.pollorey.vendedorforaneo.core.ui.components.NoticeBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.PrimaryActionButton
@@ -116,6 +120,8 @@ fun BillingScreen(
     printerManager: ZebraPrinterManager,
     syncManager: SyncManager,
     connectivityMonitor: ConnectivityMonitor,
+    isClockSkewed: Boolean = false,
+    onRevalidateClock: () -> Boolean = { isClockSkewed },
     onGoToRouteStart: () -> Unit,
     onGoToPrinterConfig: () -> Unit
 ) {
@@ -251,9 +257,25 @@ fun BillingScreen(
         step = SaleStep.STEP1_CUSTOMER_DOC
     }
 
+    val isCreditAuthorized = !isCounterSale && selectedCustomer != null && selectedCustomer!!.creditoAutorizado
+
+    LaunchedEffect(isCreditAuthorized) {
+        if (!isCreditAuthorized && paymentMethod == PaymentMethod.CREDITO) {
+            paymentMethod = PaymentMethod.EFECTIVO
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (step != SaleStep.GENERATED_RECEIPT) {
             SaleStepIndicator(currentStep = step)
+            if (isClockSkewed) {
+                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    NoticeBanner(
+                        text = ServerTimeValidator.CLOCK_SKEW_MESSAGE,
+                        isError = true
+                    )
+                }
+            }
         }
 
         when (step) {
@@ -409,7 +431,7 @@ fun BillingScreen(
                     items(filteredCustomers, key = { it.id }) { customer ->
                         val isSelected = !isCounterSale && selectedCustomer?.id == customer.id
                         val hasCxcDebt = customer.cxcBalance > BigDecimal.ZERO
-                        val creditBlocked = customer.isCashOnly || customer.creditLimit <= BigDecimal.ZERO
+                        val creditBlocked = !customer.creditoAutorizado
 
                         Card(
                             onClick = {
@@ -720,9 +742,9 @@ fun BillingScreen(
                             title = "Paso 3 — Cobro y Comprobante",
                             subtitle = "Total a cobrar: ${Formatters.money(totalToCharge)}"
                         ) {
-                            if (!isCounterSale && selectedCustomer != null && (selectedCustomer!!.isCashOnly || selectedCustomer!!.creditLimit <= BigDecimal.ZERO)) {
+                            if (!isCounterSale && selectedCustomer != null && !selectedCustomer!!.creditoAutorizado) {
                                 NoticeBanner(
-                                    text = "Cliente ${selectedCustomer!!.name}: perfil Solo Contado (crédito bloqueado).",
+                                    text = "Crédito no autorizado por Gerencia",
                                     isError = false
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -742,7 +764,15 @@ fun BillingScreen(
                                     selected = paymentMethod == PaymentMethod.TRANSFERENCIA,
                                     onClick = { paymentMethod = PaymentMethod.TRANSFERENCIA },
                                     leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    label = { Text("Transferencia / Voucher") },
+                                    label = { Text("Transfer.") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = paymentMethod == PaymentMethod.CREDITO,
+                                    enabled = isCreditAuthorized,
+                                    onClick = { paymentMethod = PaymentMethod.CREDITO },
+                                    leadingIcon = { Icon(Icons.Default.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    label = { Text("Crédito") },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -896,8 +926,16 @@ fun BillingScreen(
                         }
                         PrimaryActionButton(
                             text = if (isSubmitting) "EMITIENDO..." else "CONFIRMAR VENTA",
-                            enabled = !isSubmitting,
+                            enabled = !isSubmitting && !isClockSkewed,
                             onClick = {
+                                if (onRevalidateClock() || isClockSkewed) {
+                                    errorMessage = ServerTimeValidator.CLOCK_SKEW_MESSAGE
+                                    return@PrimaryActionButton
+                                }
+                                if (paymentMethod == PaymentMethod.CREDITO && !isCreditAuthorized) {
+                                    errorMessage = "Crédito no autorizado por Gerencia"
+                                    return@PrimaryActionButton
+                                }
                                 if (paymentMethod == PaymentMethod.EFECTIVO && cashReceivedAmount > BigDecimal.ZERO && cashReceivedAmount < totalToCharge) {
                                     errorMessage = "El efectivo recibido es menor al total a cobrar."
                                     return@PrimaryActionButton

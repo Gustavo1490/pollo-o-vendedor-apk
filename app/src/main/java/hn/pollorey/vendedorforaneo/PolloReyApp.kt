@@ -4,6 +4,7 @@ import android.app.Application
 import hn.pollorey.vendedorforaneo.core.network.ConnectivityMonitor
 import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
+import hn.pollorey.vendedorforaneo.core.time.ServerTimeValidator
 import hn.pollorey.vendedorforaneo.core.update.AppUpdateManager
 import hn.pollorey.vendedorforaneo.data.local.PolloReyDatabase
 import hn.pollorey.vendedorforaneo.data.remote.NetworkClient
@@ -40,8 +41,9 @@ class AppContainer(application: Application) {
     val database: PolloReyDatabase = PolloReyDatabase.create(application)
     val sessionStore: SecureSessionStore = SecureSessionStore(application)
     val serverConfigManager: ServerConfigManager = ServerConfigManager(application)
+    val serverTimeValidator: ServerTimeValidator = ServerTimeValidator()
     val connectivityMonitor: ConnectivityMonitor = ConnectivityMonitor(application)
-    val networkClient: NetworkClient = NetworkClient(sessionStore, serverConfigManager) {
+    val networkClient: NetworkClient = NetworkClient(sessionStore, serverConfigManager, serverTimeValidator) {
         _sessionExpiredMessage.value = "Tu sesión expiró. Vuelve a ingresar con tu usuario."
         containerScope.launch {
             runCatching { database.sessionDao().logout() }

@@ -364,6 +364,7 @@ class CatalogRepository(
 
         val parsedZone = dto.zona?.trim()?.ifBlank { null }
         val parsedRoute = dto.ruta?.trim()?.ifBlank { null }
+        val isCreditAuthorized = dto.creditoAutorizado ?: !dto.soloContado
 
         if (existing != null) {
             // Nunca sobrescribir silenciosamente un cliente con cambios/pendientes locales sin sincronizar
@@ -382,7 +383,8 @@ class CatalogRepository(
                             cxcBalance = parsedBalance,
                             creditLimit = parsedCreditLimit,
                             discountPercent = parsedDiscount,
-                            isCashOnly = dto.soloContado
+                            isCashOnly = dto.soloContado,
+                            creditoAutorizado = isCreditAuthorized
                         )
                     )
                     database.invoiceDao().linkRemoteCustomerId(existing.id, dto.id)
@@ -407,7 +409,8 @@ class CatalogRepository(
                     cxcBalance = parsedBalance,
                     creditLimit = parsedCreditLimit,
                     discountPercent = parsedDiscount,
-                    isCashOnly = dto.soloContado
+                    isCashOnly = dto.soloContado,
+                    creditoAutorizado = isCreditAuthorized
                 )
             )
         } else {
@@ -428,7 +431,8 @@ class CatalogRepository(
                     cxcBalance = parsedBalance,
                     creditLimit = parsedCreditLimit,
                     discountPercent = parsedDiscount,
-                    isCashOnly = dto.soloContado
+                    isCashOnly = dto.soloContado,
+                    creditoAutorizado = isCreditAuthorized
                 )
             )
         }
@@ -1455,6 +1459,7 @@ class RouteOperationsRepository(
                     transferSales = transferSales.add(inv.invoice.total)
                     transferCount++
                 }
+                PaymentMethod.CREDITO -> Unit
             }
         }
 

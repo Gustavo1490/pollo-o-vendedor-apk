@@ -177,6 +177,7 @@ fun TrafficLightRouteCard(
     var cashSales = BigDecimal.ZERO
     var transferSales = BigDecimal.ZERO
     var transferCount = 0
+    var creditoSales = BigDecimal.ZERO
     for (inv in invoices) {
         when (inv.invoice.paymentMethod) {
             PaymentMethod.EFECTIVO -> cashSales = cashSales.add(inv.invoice.total)
@@ -184,10 +185,10 @@ fun TrafficLightRouteCard(
                 transferSales = transferSales.add(inv.invoice.total)
                 transferCount++
             }
+            PaymentMethod.CREDITO -> creditoSales = creditoSales.add(inv.invoice.total)
         }
     }
     val contadoSales = cashSales.add(transferSales)
-    val creditoSales = BigDecimal.ZERO
 
     Card(
         modifier = Modifier.fillMaxWidth(),
