@@ -113,18 +113,29 @@ data class CategoriesResponse(
 
 data class ProductDto(
     @SerializedName("id") val id: Long,
-    @SerializedName("codigo") val codigo: String,
-    @SerializedName("descripcion") val descripcion: String,
+    @SerializedName("codigo") val codigo: String = "",
+    @SerializedName(value = "descripcion", alternate = ["nombre", "name"]) val descripcion: String = "",
     @SerializedName("categoria_id") val categoriaId: Long? = null,
     @SerializedName("categoria_nombre") val categoriaNombre: String? = "",
     @SerializedName("categoria_confirmada") val categoriaConfirmada: Boolean = true,
     @SerializedName("unidad") val unidad: String? = "unidad",
     @SerializedName("unidad_medida") val unidadMedida: String? = "UN",
-    @SerializedName("precio_vigente") val precioVigente: String = "0.00",
+    @SerializedName(value = "precio_vigente", alternate = ["precio", "price", "precio_base"]) val precioVigente: String = "0.00",
+    @SerializedName(value = "existencia_bodega", alternate = ["stock", "disponible", "disponible_bodega"]) val existenciaBodega: String? = null,
     @SerializedName("usa_decimales") val usaDecimales: Boolean = false,
-    @SerializedName("activo") val activo: Boolean = true,
+    @SerializedName(value = "activo", alternate = ["is_active", "active"]) val activoRaw: Boolean? = null,
+    @SerializedName("estado") val estadoRaw: String? = null,
     @SerializedName("actualizado_en") val actualizadoEn: String? = ""
-)
+) {
+    fun resolvedIsActive(): Boolean {
+        if (activoRaw != null) return activoRaw
+        val st = estadoRaw?.trim()?.lowercase()
+        if (!st.isNullOrBlank()) {
+            return st in setOf("activo", "activa", "active", "1", "true", "habilitado")
+        }
+        return true
+    }
+}
 
 data class ProductsResponse(
     @SerializedName("count") val count: Int = 0,

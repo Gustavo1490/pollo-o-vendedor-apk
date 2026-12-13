@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
@@ -92,12 +93,17 @@ fun ProductsScreen(
                     scope.launch {
                         isSyncing = true
                         bannerMessage = null
-                        val res = catalogRepository.syncCatalogFromServer(forceFull = true)
-                        isSyncing = false
-                        bannerMessage = if (res.isSuccess) {
-                            (res.getOrNull() ?: "Catálogo sincronizado.") to false
-                        } else {
-                            (res.exceptionOrNull()?.message ?: "Error al sincronizar catálogo.") to true
+                        try {
+                            val res = catalogRepository.syncCatalogFromServer(forceFull = true)
+                            bannerMessage = if (res.isSuccess) {
+                                (res.getOrNull() ?: "Catálogo sincronizado.") to false
+                            } else {
+                                (res.exceptionOrNull()?.message ?: "Error al sincronizar catálogo.") to true
+                            }
+                        } catch (_: Throwable) {
+                            bannerMessage = "Error al sincronizar catálogo." to true
+                        } finally {
+                            isSyncing = false
                         }
                     }
                 }
@@ -152,12 +158,17 @@ fun ProductsScreen(
                 onAction = {
                     scope.launch {
                         isSyncing = true
-                        val res = catalogRepository.syncCatalogFromServer(forceFull = true)
-                        isSyncing = false
-                        bannerMessage = if (res.isSuccess) {
-                            (res.getOrNull() ?: "Catálogo descargado.") to false
-                        } else {
-                            (res.exceptionOrNull()?.message ?: "Error al descargar.") to true
+                        try {
+                            val res = catalogRepository.syncCatalogFromServer(forceFull = true)
+                            bannerMessage = if (res.isSuccess) {
+                                (res.getOrNull() ?: "Catálogo descargado.") to false
+                            } else {
+                                (res.exceptionOrNull()?.message ?: "Error al descargar.") to true
+                            }
+                        } catch (_: Throwable) {
+                            bannerMessage = "Error al descargar catálogo." to true
+                        } finally {
+                            isSyncing = false
                         }
                     }
                 }
@@ -216,12 +227,30 @@ private fun CatalogProductCard(product: ProductEntity) {
                     color = PolloReyColors.TextPrimary
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${Formatters.money(product.unitPrice)} / ${product.unitOfMeasure.displayName} (${product.unitCode})",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = PolloReyColors.CrimsonPrimary,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${Formatters.money(product.unitPrice)} / ${product.unitOfMeasure.displayName} (${product.unitCode})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PolloReyColors.CrimsonPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = if (product.warehouseStock > java.math.BigDecimal.ZERO) PolloReyColors.SuccessSoft else Color(0xFFE5E7EB),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "Bodega: ${Formatters.quantity(product.warehouseStock, product.unitOfMeasure)}",
+                            color = if (product.warehouseStock > java.math.BigDecimal.ZERO) PolloReyColors.SuccessGreen else Color(0xFF4B5563),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
         }
     }

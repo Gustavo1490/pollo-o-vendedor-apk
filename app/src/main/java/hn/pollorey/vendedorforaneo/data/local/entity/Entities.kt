@@ -63,6 +63,7 @@ data class ProductEntity(
     val categoryName: String = "",
     val unitCode: String = "UN",
     val usesDecimals: Boolean = false,
+    val warehouseStock: BigDecimal = BigDecimal.ZERO,
     val remoteUpdatedAt: String = ""
 )
 

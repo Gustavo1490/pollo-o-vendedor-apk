@@ -256,11 +256,23 @@ class CatalogRepository(
             }
             prodResp.body()?.let { body ->
                 val now = System.currentTimeMillis()
+                val receivedRemoteIds = body.results.map { it.id }
                 database.withTransaction {
+                    if (!body.incremental || forceFull) {
+                        database.productDao().deleteLocalWithoutRemote()
+                        if (receivedRemoteIds.isEmpty()) {
+                            database.productDao().deleteAll()
+                        } else {
+                            database.productDao().deleteNotInRemoteIds(receivedRemoteIds)
+                        }
+                    }
                     for (dto in body.results) {
                         val existing = database.productDao().getByRemoteId(dto.id)
                             ?: database.productDao().getByExactCode(dto.codigo)
                         val parsedPrice = Formatters.parseDecimal(dto.precioVigente) ?: BigDecimal.ZERO
+                        val parsedWarehouseStock = Formatters.scaleQuantity(
+                            Formatters.parseDecimal(dto.existenciaBodega) ?: BigDecimal.ZERO
+                        )
                         val unit = UnitOfMeasure.fromBackend(dto.unidad, dto.unidadMedida)
                         val unitCode = dto.unidadMedida?.trim()?.uppercase()?.ifBlank { unit.apiCode } ?: unit.apiCode
 
@@ -275,9 +287,10 @@ class CatalogRepository(
                                     unitOfMeasure = unit,
                                     unitCode = unitCode,
                                     usesDecimals = dto.usaDecimales,
+                                    warehouseStock = parsedWarehouseStock,
                                     categoryId = dto.categoriaId,
                                     categoryName = dto.categoriaNombre.orEmpty(),
-                                    isActive = dto.activo,
+                                    isActive = true,
                                     remoteUpdatedAt = dto.actualizadoEn.orEmpty(),
                                     updatedAt = now
                                 )
@@ -293,9 +306,10 @@ class CatalogRepository(
                                     unitOfMeasure = unit,
                                     unitCode = unitCode,
                                     usesDecimals = dto.usaDecimales,
+                                    warehouseStock = parsedWarehouseStock,
                                     categoryId = dto.categoriaId,
                                     categoryName = dto.categoriaNombre.orEmpty(),
-                                    isActive = dto.activo,
+                                    isActive = true,
                                     remoteUpdatedAt = dto.actualizadoEn.orEmpty(),
                                     createdAt = now,
                                     updatedAt = now

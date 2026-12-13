@@ -57,6 +57,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteLoadItemEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.SellerSessionEntity
 import hn.pollorey.vendedorforaneo.data.remote.dto.RequestWarehouseStockDto
+import hn.pollorey.vendedorforaneo.data.repository.CatalogRepository
 import hn.pollorey.vendedorforaneo.data.repository.RouteOperationsRepository
 import hn.pollorey.vendedorforaneo.data.repository.WorkflowRepository
 import hn.pollorey.vendedorforaneo.domain.model.CustomerRoute
@@ -78,6 +79,7 @@ import java.math.BigDecimal
 fun TruckLoadScreen(
     session: SellerSessionEntity,
     currentRoute: RouteEntity?,
+    catalogRepository: CatalogRepository,
     routeRepository: RouteOperationsRepository,
     workflowRepository: WorkflowRepository,
     connectivityMonitor: ConnectivityMonitor,
@@ -86,6 +88,7 @@ fun TruckLoadScreen(
     val scope = rememberCoroutineScope()
     val isOnline by connectivityMonitor.isOnline.collectAsState()
     val requests by workflowRepository.observeLoadRequests().collectAsState(initial = emptyList())
+    val downloadedCatalog by catalogRepository.observeActiveProducts().collectAsState(initial = emptyList())
     val existingLoadItems by remember(currentRoute?.id) {
         if (currentRoute != null) routeRepository.observeLoadItems(currentRoute.id) else flowOf(emptyList())
     }.collectAsState(initial = emptyList<RouteLoadItemEntity>())
@@ -125,9 +128,30 @@ fun TruckLoadScreen(
         if (isOnline) refreshAll()
     }
 
-    val filteredCatalog = remember(catalogStock, searchQuery) {
+    val effectiveCatalog = remember(catalogStock, downloadedCatalog) {
+        val byId = linkedMapOf<Long, RequestWarehouseStockDto>()
+        for (item in catalogStock) {
+            byId[item.id] = item
+        }
+        for (prod in downloadedCatalog) {
+            val remoteId = prod.remoteId ?: prod.id
+            if (!byId.containsKey(remoteId)) {
+                byId[remoteId] = RequestWarehouseStockDto(
+                    id = remoteId,
+                    codigo = prod.code,
+                    nombre = prod.name,
+                    unidad = prod.unitOfMeasure.apiCode,
+                    categoriaNombre = prod.categoryName,
+                    stockDisponible = Formatters.apiDecimal3(prod.warehouseStock)
+                )
+            }
+        }
+        byId.values.toList()
+    }
+
+    val filteredCatalog = remember(effectiveCatalog, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        catalogStock.filter {
+        effectiveCatalog.filter {
             q.isEmpty() ||
                 it.nombre.lowercase().contains(q) ||
                 it.codigo.orEmpty().lowercase().contains(q) ||
@@ -135,8 +159,8 @@ fun TruckLoadScreen(
         }
     }
 
-    val selectedItems = remember(catalogStock, quantityInputs.toMap()) {
-        catalogStock.mapNotNull { item ->
+    val selectedItems = remember(effectiveCatalog, quantityInputs.toMap()) {
+        effectiveCatalog.mapNotNull { item ->
             val qty = Formatters.parseDecimal(quantityInputs[item.id])
             if (qty != null && qty > BigDecimal.ZERO) item to qty else null
         }

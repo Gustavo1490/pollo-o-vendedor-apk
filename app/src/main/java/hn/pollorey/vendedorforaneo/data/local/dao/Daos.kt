@@ -99,6 +99,12 @@ interface ProductDao {
     @Query("DELETE FROM products WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM products WHERE remoteId IS NOT NULL AND remoteId NOT IN (:activeRemoteIds)")
+    suspend fun deleteNotInRemoteIds(activeRemoteIds: List<Long>)
+
+    @Query("DELETE FROM products WHERE remoteId IS NULL")
+    suspend fun deleteLocalWithoutRemote()
+
     @Query("DELETE FROM products")
     suspend fun deleteAll()
 

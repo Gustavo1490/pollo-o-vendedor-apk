@@ -1,11 +1,15 @@
 package hn.pollorey.vendedorforaneo.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonDeserializer
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import hn.pollorey.vendedorforaneo.BuildConfig
 import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
+import hn.pollorey.vendedorforaneo.data.remote.dto.ProductDto
+import hn.pollorey.vendedorforaneo.data.remote.dto.ProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshRequest
 import okhttp3.Authenticator
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -31,7 +35,34 @@ class NetworkClient(
     private val serverConfigManager: ServerConfigManager,
     private val onSessionExpired: (() -> Unit)? = null
 ) {
-    val gson: Gson = Gson()
+    val gson: Gson = GsonBuilder()
+        .registerTypeAdapter(
+            ProductsResponse::class.java,
+            JsonDeserializer { json, _, context ->
+                when {
+                    json.isJsonArray -> {
+                        val list = json.asJsonArray.mapNotNull { elem ->
+                            runCatching { context.deserialize<ProductDto>(elem, ProductDto::class.java) }.getOrNull()
+                        }
+                        ProductsResponse(count = list.size, incremental = false, serverTime = null, results = list)
+                    }
+                    json.isJsonObject -> {
+                        val obj = json.asJsonObject
+                        val arrayElem = listOf("results", "productos", "data")
+                            .firstNotNullOfOrNull { key -> obj.get(key)?.takeIf { it.isJsonArray }?.asJsonArray }
+                        val list = arrayElem?.mapNotNull { elem ->
+                            runCatching { context.deserialize<ProductDto>(elem, ProductDto::class.java) }.getOrNull()
+                        }.orEmpty()
+                        val count = obj.get("count")?.takeIf { it.isJsonPrimitive }?.asInt ?: list.size
+                        val incremental = obj.get("incremental")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+                        val serverTime = obj.get("server_time")?.takeIf { it.isJsonPrimitive }?.asString
+                        ProductsResponse(count = count, incremental = incremental, serverTime = serverTime, results = list)
+                    }
+                    else -> ProductsResponse()
+                }
+            }
+        )
+        .create()
 
     private val refreshLock = Any()
 

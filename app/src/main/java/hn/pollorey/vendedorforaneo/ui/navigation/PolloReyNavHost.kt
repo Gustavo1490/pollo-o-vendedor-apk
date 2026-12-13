@@ -252,6 +252,7 @@ fun PolloReyRootApp(container: AppContainer) {
                 TruckLoadScreen(
                     session = loggedInSession,
                     currentRoute = currentRoute,
+                    catalogRepository = container.catalogRepository,
                     routeRepository = container.routeRepository,
                     workflowRepository = container.workflowRepository,
                     connectivityMonitor = container.connectivityMonitor,

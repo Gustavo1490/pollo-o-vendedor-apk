@@ -50,7 +50,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
         ManagementTaskEntity::class,
         CxcPaymentEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -312,13 +312,19 @@ abstract class PolloReyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN warehouseStock TEXT NOT NULL DEFAULT '0'")
+            }
+        }
+
         fun create(context: Context): PolloReyDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 PolloReyDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
         }
     }
