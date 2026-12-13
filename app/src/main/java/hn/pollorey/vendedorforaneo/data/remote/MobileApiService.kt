@@ -1,5 +1,6 @@
 package hn.pollorey.vendedorforaneo.data.remote
 
+import hn.pollorey.vendedorforaneo.data.remote.dto.AppVersionResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.AssignedVehicleResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CategoriesResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerCreateRequest
@@ -46,6 +47,10 @@ import retrofit2.http.Query
  * Base URL configurada por BuildConfig: /api/mobile/v1/
  */
 interface MobileApiService {
+
+    // 1. Control de versión de la aplicación
+    @GET("/api/app-version/")
+    suspend fun getAppVersion(): Response<AppVersionResponse>
 
     // 2. Autenticación y Perfil
     @POST("auth/login/")

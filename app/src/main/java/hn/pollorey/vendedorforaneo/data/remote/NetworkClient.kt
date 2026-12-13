@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import hn.pollorey.vendedorforaneo.BuildConfig
+import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshRequest
 import okhttp3.Authenticator
@@ -27,6 +28,7 @@ import javax.net.ssl.SSLException
 
 class NetworkClient(
     private val sessionStore: SecureSessionStore,
+    private val serverConfigManager: ServerConfigManager,
     private val onSessionExpired: (() -> Unit)? = null
 ) {
     val gson: Gson = Gson()
@@ -34,21 +36,23 @@ class NetworkClient(
     private val refreshLock = Any()
 
     /**
-     * Permite cambiar la URL base en entorno de desarrollo sin modificar repositorios ni pantallas.
+     * Reescribe dinámicamente scheme, host y port según ServerConfigManager (Producción vs. Local Wi-Fi),
+     * manteniendo intactos el encodedPath y los queryParameters de cada Request.
      */
     private val dynamicBaseUrlInterceptor = Interceptor { chain ->
         val original = chain.request()
-        val configuredBase = sessionStore.getApiBaseUrl().toHttpUrlOrNull()
-        val defaultBase = BuildConfig.API_BASE_URL.toHttpUrlOrNull()
+        val targetBase = serverConfigManager.getActiveRootUrl().toHttpUrlOrNull()
 
-        if (configuredBase != null && defaultBase != null && configuredBase != defaultBase) {
-            val relativePath = original.url.encodedPath.removePrefix(defaultBase.encodedPath.trimEnd('/'))
-            val basePrefix = configuredBase.encodedPath.trimEnd('/')
+        if (targetBase != null && (
+                original.url.scheme != targetBase.scheme ||
+                    original.url.host != targetBase.host ||
+                    original.url.port != targetBase.port
+                )
+        ) {
             val newUrl = original.url.newBuilder()
-                .scheme(configuredBase.scheme)
-                .host(configuredBase.host)
-                .port(configuredBase.port)
-                .encodedPath(basePrefix + relativePath)
+                .scheme(targetBase.scheme)
+                .host(targetBase.host)
+                .port(targetBase.port)
                 .build()
             chain.proceed(original.newBuilder().url(newUrl).build())
         } else {
@@ -59,7 +63,9 @@ class NetworkClient(
     private val authHeaderInterceptor = Interceptor { chain ->
         val original = chain.request()
         val path = original.url.encodedPath
-        val isPublicAuth = path.endsWith("/auth/login/") || path.endsWith("/auth/refresh/")
+        val isPublicAuth = path.endsWith("/auth/login/") ||
+            path.endsWith("/auth/refresh/") ||
+            path.endsWith("/api/app-version/")
         val builder = original.newBuilder()
             .header("Accept", "application/json")
         if (!isPublicAuth) {

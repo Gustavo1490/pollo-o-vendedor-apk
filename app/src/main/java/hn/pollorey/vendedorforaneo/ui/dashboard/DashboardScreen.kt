@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,6 +118,12 @@ fun DashboardScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var isRefreshingStatus by remember { mutableStateOf(false) }
     var feedbackBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    LaunchedEffect(isOnline) {
+        if (isOnline) {
+            syncManager.syncPendingOperations(includeCatalogRefresh = true)
+        }
+    }
 
     val status = currentRoute?.status ?: RouteStatus.SIN_CARGA
     val totalSold = remember(invoices) {

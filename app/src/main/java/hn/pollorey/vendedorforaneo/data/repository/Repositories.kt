@@ -180,13 +180,19 @@ class SessionRepository(
         if (connectivityMonitor.refreshNow() && !sessionStore.getAccessToken().isNullOrBlank()) {
             runCatching { apiService.logout() }
         }
+        clearLocalSessionAndOperationalData()
+    }
+
+    suspend fun clearLocalSessionAndOperationalData() {
         sessionStore.clearTokens()
+        sessionStore.resetIncrementalCursors()
         val current = database.sessionDao().getSession()
         if (current != null) {
             database.sessionDao().upsertSession(current.copy(isLoggedIn = false, offlineAuthorized = false))
         } else {
             database.sessionDao().logout()
         }
+        database.clearOperationalData()
     }
 }
 
@@ -623,6 +629,18 @@ class RouteOperationsRepository(
                     fallbackSellerName = sellerName,
                     fallbackVehicleLabel = vehicleLabel
                 )
+            }
+
+            if (syncedRoute == null) {
+                val pendingInvoices = database.invoiceDao().getPendingOrRetryableInvoices().size
+                val pendingFinishes = database.routeDao().getRoutesWithPendingFinish().size
+                if (pendingInvoices == 0 && pendingFinishes == 0) {
+                    database.openHelper.writableDatabase.let { db ->
+                        db.execSQL("DELETE FROM inventory_movements")
+                        db.execSQL("DELETE FROM route_load_items")
+                        db.execSQL("DELETE FROM routes")
+                    }
+                }
             }
 
             Result.success(warehouseItems to syncedRoute)

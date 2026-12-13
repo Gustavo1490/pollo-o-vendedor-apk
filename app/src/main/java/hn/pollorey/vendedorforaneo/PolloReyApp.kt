@@ -2,7 +2,9 @@ package hn.pollorey.vendedorforaneo
 
 import android.app.Application
 import hn.pollorey.vendedorforaneo.core.network.ConnectivityMonitor
+import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
+import hn.pollorey.vendedorforaneo.core.update.AppUpdateManager
 import hn.pollorey.vendedorforaneo.data.local.PolloReyDatabase
 import hn.pollorey.vendedorforaneo.data.remote.NetworkClient
 import hn.pollorey.vendedorforaneo.data.repository.CatalogRepository
@@ -37,8 +39,9 @@ class AppContainer(application: Application) {
 
     val database: PolloReyDatabase = PolloReyDatabase.create(application)
     val sessionStore: SecureSessionStore = SecureSessionStore(application)
+    val serverConfigManager: ServerConfigManager = ServerConfigManager(application)
     val connectivityMonitor: ConnectivityMonitor = ConnectivityMonitor(application)
-    val networkClient: NetworkClient = NetworkClient(sessionStore) {
+    val networkClient: NetworkClient = NetworkClient(sessionStore, serverConfigManager) {
         _sessionExpiredMessage.value = "Tu sesión expiró. Vuelve a ingresar con tu usuario."
         containerScope.launch {
             runCatching { database.sessionDao().logout() }
@@ -113,6 +116,12 @@ class AppContainer(application: Application) {
         routeRepository = routeRepository,
         fiscalConfigProvider = fiscalConfigProvider
     )
+
+    val appUpdateManager: AppUpdateManager = AppUpdateManager(
+        context = application.applicationContext,
+        apiService = networkClient.apiService,
+        connectivityMonitor = connectivityMonitor
+    )
 }
 
 class PolloReyApp : Application() {
@@ -125,6 +134,9 @@ class PolloReyApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         SyncWorkScheduler.schedulePeriodicSync(this)
+        appScope.launch {
+            container.appUpdateManager.checkForUpdate()
+        }
 
         // Al recuperar conectividad, disparar sincronización automática inmediata
         container.connectivityMonitor.setOnReconnectListener {

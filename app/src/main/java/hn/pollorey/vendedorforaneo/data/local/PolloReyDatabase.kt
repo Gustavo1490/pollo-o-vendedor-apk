@@ -67,6 +67,27 @@ abstract class PolloReyDatabase : RoomDatabase() {
     abstract fun managementTaskDao(): ManagementTaskDao
     abstract fun cxcPaymentDao(): CxcPaymentDao
 
+    /**
+     * Limpia las tablas operativas al cerrar sesión o cambiar de servidor (Local <-> Producción),
+     * preservando la configuración de impresora Bluetooth y la fila de sesión (desconectada).
+     */
+    suspend fun clearOperationalData() {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runInTransaction {
+                val db = openHelper.writableDatabase
+                db.execSQL("DELETE FROM invoice_items")
+                db.execSQL("DELETE FROM invoices")
+                db.execSQL("DELETE FROM inventory_movements")
+                db.execSQL("DELETE FROM route_load_items")
+                db.execSQL("DELETE FROM routes")
+                db.execSQL("DELETE FROM load_requests")
+                db.execSQL("DELETE FROM management_tasks")
+                db.execSQL("DELETE FROM cxc_payments")
+                db.execSQL("DELETE FROM sync_logs")
+            }
+        }
+    }
+
     companion object {
         const val DATABASE_NAME = "pollo_rey_vendedor_foraneo.db"
 

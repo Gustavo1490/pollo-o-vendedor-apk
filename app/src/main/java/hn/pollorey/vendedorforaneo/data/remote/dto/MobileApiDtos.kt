@@ -2,6 +2,14 @@ package hn.pollorey.vendedorforaneo.data.remote.dto
 
 import com.google.gson.annotations.SerializedName
 
+data class AppVersionResponse(
+    @SerializedName("min_version_code") val minVersionCode: Int = 0,
+    @SerializedName("latest_version_name") val latestVersionName: String = "",
+    @SerializedName("download_url") val downloadUrl: String = "",
+    @SerializedName("update_message") val updateMessage: String = "",
+    @SerializedName("force_update") val forceUpdate: Boolean = false
+)
+
 // =========================
 // 1. Autenticación y Perfil
 // =========================

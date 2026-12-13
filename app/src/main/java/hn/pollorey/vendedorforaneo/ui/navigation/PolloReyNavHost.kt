@@ -18,9 +18,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +35,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import hn.pollorey.vendedorforaneo.AppContainer
 import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
+import hn.pollorey.vendedorforaneo.core.ui.components.ForceUpdateOverlay
 import hn.pollorey.vendedorforaneo.core.ui.components.OfflineStatusBanner
 import hn.pollorey.vendedorforaneo.ui.billing.BillingScreen
 import hn.pollorey.vendedorforaneo.ui.customers.CustomersScreen
@@ -96,6 +102,34 @@ fun PolloReyRootApp(container: AppContainer) {
     val totalPending = pendingInvoices + pendingCustomers + pendingTasksSync + pendingFinishes + pendingCxcPayments
     val loggedInSession = session?.takeIf { it.isLoggedIn }
     val sessionExpiredMessage by container.sessionExpiredMessage.collectAsState()
+    val forceUpdateState by container.appUpdateManager.requiredUpdate.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(Unit) {
+        container.appUpdateManager.checkForUpdate()
+    }
+
+    DisposableEffect(lifecycleOwner, loggedInSession, isOnline) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    container.appUpdateManager.checkForUpdate()
+                    if (loggedInSession != null && isOnline && container.sessionStore.hasAuthenticatedOnline()) {
+                        container.syncManager.syncPendingOperations(includeCatalogRefresh = true)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    if (forceUpdateState != null) {
+        ForceUpdateOverlay(state = forceUpdateState!!)
+        return
+    }
 
     if (loggedInSession == null) {
         LoginScreen(
@@ -104,6 +138,7 @@ fun PolloReyRootApp(container: AppContainer) {
             routeRepository = container.routeRepository,
             workflowRepository = container.workflowRepository,
             sessionStore = container.sessionStore,
+            serverConfigManager = container.serverConfigManager,
             connectivityMonitor = container.connectivityMonitor,
             pendingCount = totalPending,
             externalErrorMessage = sessionExpiredMessage,
