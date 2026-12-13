@@ -129,6 +129,18 @@ enum class CustomerZone(val apiCode: String, val displayName: String) {
     companion object {
         fun fromCode(code: String?): CustomerZone =
             entries.firstOrNull { it.apiCode.equals(code?.trim(), ignoreCase = true) } ?: ZONA_24_DE_MAYO
+
+        fun displayLabel(code: String?): String {
+            val clean = code?.trim().orEmpty()
+            if (clean.isEmpty()) return ZONA_24_DE_MAYO.displayName
+            entries.firstOrNull { it.apiCode.equals(clean, ignoreCase = true) }?.let { return it.displayName }
+            return clean.replace('_', ' ')
+                .split(' ')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { part ->
+                    part.lowercase().replaceFirstChar { ch -> ch.uppercase() }
+                }
+        }
     }
 }
 
@@ -139,5 +151,17 @@ enum class CustomerRoute(val apiCode: String, val displayName: String) {
     companion object {
         fun fromCode(code: String?): CustomerRoute =
             entries.firstOrNull { it.apiCode.equals(code?.trim(), ignoreCase = true) } ?: OLANCHITO
+
+        fun displayLabel(code: String?): String {
+            val clean = code?.trim().orEmpty()
+            if (clean.isEmpty()) return OLANCHITO.displayName
+            entries.firstOrNull { it.apiCode.equals(clean, ignoreCase = true) }?.let { return it.displayName }
+            return clean.replace('_', ' ')
+                .split(' ')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { part ->
+                    part.lowercase().replaceFirstChar { ch -> ch.uppercase() }
+                }
+        }
     }
 }

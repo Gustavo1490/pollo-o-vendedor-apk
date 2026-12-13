@@ -53,7 +53,7 @@ fun ProductsScreen(
     catalogRepository: CatalogRepository
 ) {
     val scope = rememberCoroutineScope()
-    val products by catalogRepository.observeActiveProducts().collectAsState(initial = emptyList())
+    val products by catalogRepository.observeAllProducts().collectAsState(initial = emptyList())
     val categories by catalogRepository.observeCategories().collectAsState(initial = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
@@ -84,7 +84,7 @@ fun ProductsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Catálogo Central (${filtered.size} activos)",
+                text = "Catálogo Central (${filtered.size} productos)",
                 style = MaterialTheme.typography.titleMedium
             )
             Button(

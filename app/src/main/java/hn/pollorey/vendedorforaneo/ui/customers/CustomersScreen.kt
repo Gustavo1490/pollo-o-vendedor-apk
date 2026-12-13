@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -65,16 +66,27 @@ fun CustomersScreen(
     val customers by customerRepository.observeAll().collectAsState(initial = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
+    var selectedZone by remember { mutableStateOf<String?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var bannerMessage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
-    val filtered = remember(customers, searchQuery) {
+    val availableZones = remember(customers) {
+        customers.map { it.zone.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+    }
+
+    val filtered = remember(customers, searchQuery, selectedZone) {
         val q = searchQuery.trim().lowercase()
         customers.filter { c ->
-            q.isEmpty() ||
+            val matchesZone = selectedZone == null || c.zone.trim().equals(selectedZone, ignoreCase = true)
+            val matchesQuery = q.isEmpty() ||
                 c.name.lowercase().contains(q) ||
                 c.phone.lowercase().contains(q) ||
-                c.remoteCode.lowercase().contains(q)
+                c.remoteCode.lowercase().contains(q) ||
+                c.identityOrRtn.lowercase().contains(q)
+            matchesZone && matchesQuery
         }
     }
 
@@ -110,6 +122,28 @@ fun CustomersScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedZone == null,
+                        onClick = { selectedZone = null },
+                        label = { Text("Todas") }
+                    )
+                }
+                items(availableZones, key = { it }) { zone ->
+                    FilterChip(
+                        selected = selectedZone.equals(zone, ignoreCase = true),
+                        onClick = {
+                            selectedZone = if (selectedZone.equals(zone, ignoreCase = true)) null else zone
+                        },
+                        label = { Text(CustomerZone.displayLabel(zone)) }
+                    )
+                }
+            }
+
             if (bannerMessage != null) {
                 NoticeBanner(text = bannerMessage!!.first, isError = bannerMessage!!.second)
             }
@@ -128,8 +162,8 @@ fun CustomersScreen(
                     contentPadding = PaddingValues(bottom = 84.dp)
                 ) {
                     items(filtered, key = { it.id }) { customer ->
-                        val zoneLabel = CustomerZone.fromCode(customer.zone).displayName
-                        val routeLabel = CustomerRoute.fromCode(customer.route).displayName
+                        val zoneLabel = CustomerZone.displayLabel(customer.zone)
+                        val routeLabel = CustomerRoute.displayLabel(customer.route)
                         SectionCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

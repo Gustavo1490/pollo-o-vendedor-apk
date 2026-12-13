@@ -246,10 +246,8 @@ class CatalogRepository(
                 body.serverTime?.let { sessionStore.setLastCategoriesSync(it) }
             }
 
-            // 2. Productos activos (preservando códigos exactos como "0112" y sin duplicar)
-            val prodResp = apiService.getProducts(
-                updatedAfter = if (forceFull) null else sessionStore.getLastProductsSync()
-            )
+            // 2. Productos activos completos (sin filtrar por cliente ni ruta, limpiando obsoletos)
+            val prodResp = apiService.getProducts(updatedAfter = null)
             if (!prodResp.isSuccessful) {
                 val err = runCatching { prodResp.errorBody()?.string() }.getOrNull()
                 return Result.failure(IllegalStateException(ApiErrorParser.parseHttpError(prodResp.code(), err)))
@@ -258,13 +256,11 @@ class CatalogRepository(
                 val now = System.currentTimeMillis()
                 val receivedRemoteIds = body.results.map { it.id }
                 database.withTransaction {
-                    if (!body.incremental || forceFull) {
-                        database.productDao().deleteLocalWithoutRemote()
-                        if (receivedRemoteIds.isEmpty()) {
-                            database.productDao().deleteAll()
-                        } else {
-                            database.productDao().deleteNotInRemoteIds(receivedRemoteIds)
-                        }
+                    database.productDao().deleteLocalWithoutRemote()
+                    if (receivedRemoteIds.isEmpty()) {
+                        database.productDao().deleteAll()
+                    } else {
+                        database.productDao().deleteNotInRemoteIds(receivedRemoteIds)
                     }
                     for (dto in body.results) {
                         val existing = database.productDao().getByRemoteId(dto.id)
@@ -322,10 +318,8 @@ class CatalogRepository(
                 body.serverTime?.let { sessionStore.setLastProductsSync(it) }
             }
 
-            // 3. Clientes autorizados del vendedor
-            val custResp = apiService.getCustomers(
-                updatedAfter = if (forceFull) null else sessionStore.getLastCustomersSync()
-            )
+            // 3. Todos los clientes (todas las zonas y rutas)
+            val custResp = apiService.getCustomers(updatedAfter = null)
             if (!custResp.isSuccessful) {
                 val err = runCatching { custResp.errorBody()?.string() }.getOrNull()
                 return Result.failure(IllegalStateException(ApiErrorParser.parseHttpError(custResp.code(), err)))
@@ -360,6 +354,9 @@ class CatalogRepository(
         val parsedDiscount = dto.descuentoPorcentaje?.toBigDecimalOrNull() ?: BigDecimal.ZERO
         val parsedRtn = dto.rtn.orEmpty().trim()
 
+        val parsedZone = dto.zona?.trim()?.ifBlank { null }
+        val parsedRoute = dto.ruta?.trim()?.ifBlank { null }
+
         if (existing != null) {
             // Nunca sobrescribir silenciosamente un cliente con cambios/pendientes locales sin sincronizar
             if (existing.syncStatus == SyncStatus.PENDING || existing.syncStatus == SyncStatus.CONFLICT) {
@@ -368,6 +365,8 @@ class CatalogRepository(
                         existing.copy(
                             remoteId = dto.id,
                             remoteCode = dto.codigo.orEmpty(),
+                            zone = parsedZone ?: existing.zone,
+                            route = parsedRoute ?: existing.route,
                             syncStatus = SyncStatus.SYNCED,
                             syncError = "",
                             remoteUpdatedAt = dto.actualizadoEn.orEmpty(),
@@ -390,8 +389,8 @@ class CatalogRepository(
                     name = dto.nombre,
                     identityOrRtn = parsedRtn.ifBlank { existing.identityOrRtn },
                     phone = dto.telefono.orEmpty(),
-                    zone = dto.zona ?: existing.zone,
-                    route = dto.ruta ?: existing.route,
+                    zone = parsedZone ?: existing.zone,
+                    route = parsedRoute ?: existing.route,
                     address = dto.direccion.orEmpty(),
                     isActive = dto.activo,
                     syncStatus = SyncStatus.SYNCED,
@@ -412,8 +411,8 @@ class CatalogRepository(
                     name = dto.nombre,
                     identityOrRtn = parsedRtn,
                     phone = dto.telefono.orEmpty(),
-                    zone = dto.zona ?: CustomerZone.ZONA_24_DE_MAYO.apiCode,
-                    route = dto.ruta ?: CustomerRoute.OLANCHITO.apiCode,
+                    zone = parsedZone ?: CustomerZone.ZONA_24_DE_MAYO.apiCode,
+                    route = parsedRoute ?: CustomerRoute.OLANCHITO.apiCode,
                     address = dto.direccion.orEmpty(),
                     isActive = dto.activo,
                     syncStatus = SyncStatus.SYNCED,

@@ -88,7 +88,7 @@ fun TruckLoadScreen(
     val scope = rememberCoroutineScope()
     val isOnline by connectivityMonitor.isOnline.collectAsState()
     val requests by workflowRepository.observeLoadRequests().collectAsState(initial = emptyList())
-    val downloadedCatalog by catalogRepository.observeActiveProducts().collectAsState(initial = emptyList())
+    val downloadedCatalog by catalogRepository.observeAllProducts().collectAsState(initial = emptyList())
     val existingLoadItems by remember(currentRoute?.id) {
         if (currentRoute != null) routeRepository.observeLoadItems(currentRoute.id) else flowOf(emptyList())
     }.collectAsState(initial = emptyList<RouteLoadItemEntity>())
@@ -110,6 +110,7 @@ fun TruckLoadScreen(
         scope.launch {
             isRefreshing = true
             feedbackBanner = null
+            runCatching { catalogRepository.syncCatalogFromServer(forceFull = false) }
             val reqRes = workflowRepository.fetchLoadRequestsFromServer()
             routeRepository.fetchCentralWarehouseAndVehicleLoad(
                 sellerName = session.sellerName,
@@ -126,6 +127,13 @@ fun TruckLoadScreen(
 
     LaunchedEffect(isOnline) {
         if (isOnline) refreshAll()
+    }
+
+    val roomProductById = remember(downloadedCatalog) {
+        downloadedCatalog.associateBy { it.remoteId ?: it.id }
+    }
+    val roomProductByCode = remember(downloadedCatalog) {
+        downloadedCatalog.associateBy { it.code.trim().uppercase() }
     }
 
     val effectiveCatalog = remember(catalogStock, downloadedCatalog) {
@@ -336,10 +344,14 @@ fun TruckLoadScreen(
                                         )
                                     }
                                 }
+                                val roomProduct = roomProductById[prod.id]
+                                    ?: prod.codigo?.trim()?.uppercase()?.let { roomProductByCode[it] }
                                 Spacer(Modifier.height(4.dp))
                                 Text(prod.nombre, style = MaterialTheme.typography.titleMedium)
+                                val priceText = roomProduct?.let { "${Formatters.money(it.unitPrice)} / ${unit.displayName}" }
+                                    ?: unit.displayName
                                 Text(
-                                    text = "${prod.categoriaNombre.orEmpty().ifBlank { "Catálogo" }} • ${unit.displayName}",
+                                    text = "${prod.categoriaNombre.orEmpty().ifBlank { "Catálogo" }} • $priceText",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = PolloReyColors.TextSecondary
                                 )

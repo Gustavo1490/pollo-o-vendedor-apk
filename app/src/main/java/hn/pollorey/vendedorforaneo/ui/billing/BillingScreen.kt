@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,6 +84,7 @@ import hn.pollorey.vendedorforaneo.data.sync.SyncManager
 import hn.pollorey.vendedorforaneo.data.sync.SyncWorkScheduler
 import hn.pollorey.vendedorforaneo.domain.fiscal.FiscalDocumentConfigProvider
 import hn.pollorey.vendedorforaneo.domain.model.CreateInvoiceRequest
+import hn.pollorey.vendedorforaneo.domain.model.CustomerZone
 import hn.pollorey.vendedorforaneo.domain.model.DocumentType
 import hn.pollorey.vendedorforaneo.domain.model.HonduranBanks
 import hn.pollorey.vendedorforaneo.domain.model.InvoiceLineRequest
@@ -163,6 +165,7 @@ fun BillingScreen(
 
     // Paso 1: Cliente y Tipo de Documento
     var customerSearch by remember { mutableStateOf("") }
+    var selectedZone by remember { mutableStateOf<String?>(null) }
     var isCounterSale by remember { mutableStateOf(true) }
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var llevaCai by remember { mutableStateOf(false) }
@@ -235,6 +238,7 @@ fun BillingScreen(
         isCounterSale = true
         selectedCustomer = null
         customerSearch = ""
+        selectedZone = null
         llevaCai = false
         taxRatePercent = 0
         paymentMethod = PaymentMethod.EFECTIVO
@@ -254,14 +258,22 @@ fun BillingScreen(
 
         when (step) {
             SaleStep.STEP1_CUSTOMER_DOC -> {
-                val filteredCustomers = remember(customers, customerSearch) {
+                val availableZones = remember(customers) {
+                    customers.map { it.zone.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                        .sorted()
+                }
+                val filteredCustomers = remember(customers, customerSearch, selectedZone) {
                     val q = customerSearch.trim().lowercase()
-                    if (q.isEmpty()) customers
-                    else customers.filter {
-                        it.name.lowercase().contains(q) ||
-                            it.remoteCode.lowercase().contains(q) ||
-                            it.identityOrRtn.lowercase().contains(q) ||
-                            it.phone.lowercase().contains(q)
+                    customers.filter { c ->
+                        val matchesZone = selectedZone == null || c.zone.trim().equals(selectedZone, ignoreCase = true)
+                        val matchesQuery = q.isEmpty() ||
+                            c.name.lowercase().contains(q) ||
+                            c.remoteCode.lowercase().contains(q) ||
+                            c.identityOrRtn.lowercase().contains(q) ||
+                            c.phone.lowercase().contains(q)
+                        matchesZone && matchesQuery
                     }
                 }
 
@@ -319,6 +331,30 @@ fun BillingScreen(
                                         Icons.Default.PersonAdd,
                                         contentDescription = "Nuevo cliente",
                                         tint = PolloReyColors.CrimsonPrimary
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                item {
+                                    FilterChip(
+                                        selected = selectedZone == null,
+                                        onClick = { selectedZone = null },
+                                        label = { Text("Todas") }
+                                    )
+                                }
+                                items(availableZones, key = { it }) { zone ->
+                                    FilterChip(
+                                        selected = selectedZone.equals(zone, ignoreCase = true),
+                                        onClick = {
+                                            selectedZone = if (selectedZone.equals(zone, ignoreCase = true)) null else zone
+                                        },
+                                        label = { Text(CustomerZone.displayLabel(zone)) }
                                     )
                                 }
                             }
