@@ -71,6 +71,7 @@ fun SettlementScreen(
     routeRepository: RouteOperationsRepository,
     syncManager: SyncManager,
     connectivityMonitor: ConnectivityMonitor,
+    hasMandatoryUpdate: Boolean = false,
     onGoToTruckLoad: () -> Unit
 ) {
     val context = LocalContext.current
@@ -597,8 +598,9 @@ fun SettlementScreen(
                             text = "Jornada cerrada correctamente. Ya puede solicitar una nueva carga para su próxima ruta."
                         )
                         SecondaryActionButton(
-                            text = "Solicitar nueva carga de productos",
+                            text = if (hasMandatoryUpdate) "Actualiza la app para solicitar nueva carga" else "Solicitar nueva carga de productos",
                             icon = Icons.Default.LocalShipping,
+                            enabled = !hasMandatoryUpdate,
                             onClick = onGoToTruckLoad
                         )
                     }

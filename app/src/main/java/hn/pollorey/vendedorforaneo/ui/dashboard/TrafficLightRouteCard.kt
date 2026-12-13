@@ -110,6 +110,7 @@ fun TrafficLightRouteCard(
     invoices: List<InvoiceWithItems>,
     activeTasksCount: Int,
     isRefreshingStatus: Boolean,
+    hasMandatoryUpdate: Boolean = false,
     onRequestRouteLoad: () -> Unit,
     onOpenTasks: () -> Unit,
     onRefreshStatus: () -> Unit,
@@ -264,9 +265,10 @@ fun TrafficLightRouteCard(
                             color = PolloReyColors.TextPrimary
                         )
                         BigContrastButton(
-                            text = "Solicitar Carga de Ruta",
+                            text = if (hasMandatoryUpdate) "Actualización requerida" else "Solicitar Carga de Ruta",
                             icon = Icons.Default.LocalShipping,
                             containerColor = Color(0xFF334155),
+                            enabled = !hasMandatoryUpdate,
                             onClick = onRequestRouteLoad
                         )
                         BigContrastOutlinedButton(

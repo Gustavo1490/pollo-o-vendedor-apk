@@ -66,11 +66,13 @@ import hn.pollorey.vendedorforaneo.core.network.ConnectivityMonitor
 import hn.pollorey.vendedorforaneo.core.network.ServerConfigManager
 import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
 import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
+import hn.pollorey.vendedorforaneo.core.ui.components.MandatoryUpdateBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.NoticeBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.OfflineStatusBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.PrimaryActionButton
 import hn.pollorey.vendedorforaneo.core.ui.components.SecondaryActionButton
 import hn.pollorey.vendedorforaneo.core.ui.components.SectionCard
+import hn.pollorey.vendedorforaneo.core.update.AppVersionState
 import hn.pollorey.vendedorforaneo.data.repository.CatalogRepository
 import hn.pollorey.vendedorforaneo.data.repository.RouteOperationsRepository
 import hn.pollorey.vendedorforaneo.data.repository.SessionRepository
@@ -89,6 +91,7 @@ fun LoginScreen(
     connectivityMonitor: ConnectivityMonitor,
     pendingCount: Int = 0,
     externalErrorMessage: String? = null,
+    mandatoryUpdateBannerState: AppVersionState? = null,
     onLoginSuccess: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -167,6 +170,10 @@ fun LoginScreen(
             pendingCount = pendingCount
         )
 
+        if (mandatoryUpdateBannerState != null) {
+            MandatoryUpdateBanner(state = mandatoryUpdateBannerState)
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -215,7 +222,11 @@ fun LoginScreen(
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "VENDEDORES FORÁNEOS • ${BuildConfig.API_ENV_NAME}",
+                            text = if (BuildConfig.DEBUG) {
+                                "VENDEDORES FORÁNEOS • ${BuildConfig.API_ENV_NAME}"
+                            } else {
+                                "VENDEDORES FORÁNEOS"
+                            },
                             color = PolloReyColors.AmberDark,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
@@ -243,7 +254,7 @@ fun LoginScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (serverConfig.isLocalMode) {
+                    text = if (BuildConfig.DEBUG && serverConfig.isLocalMode) {
                         "Servidor: Local (${serverConfig.localIpUrl})"
                     } else {
                         "Servidor: Producción (depositoolanchito.com)"
@@ -252,7 +263,7 @@ fun LoginScreen(
                     color = PolloReyColors.TextSecondary
                 )
 
-                if (serverConfig.isLocalMode) {
+                if (BuildConfig.DEBUG && serverConfig.isLocalMode) {
                     Spacer(Modifier.height(8.dp))
                     NoticeBanner(
                         text = "Conectado a Servidor Local: ${serverConfig.localIpUrl}",
@@ -385,26 +396,32 @@ fun LoginScreen(
                     text = "Versión ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     style = MaterialTheme.typography.bodySmall,
                     color = PolloReyColors.TextSecondary,
-                    modifier = Modifier
-                        .clickable {
-                            versionTapCount++
-                            if (versionTapCount >= 5) {
-                                versionTapCount = 0
-                                showServerDialog = true
+                    modifier = if (BuildConfig.DEBUG) {
+                        Modifier
+                            .clickable {
+                                versionTapCount++
+                                if (versionTapCount >= 5) {
+                                    versionTapCount = 0
+                                    showServerDialog = true
+                                }
                             }
-                        }
-                        .padding(vertical = 8.dp)
+                            .padding(vertical = 8.dp)
+                    } else {
+                        Modifier.padding(vertical = 8.dp)
+                    }
                 )
-                IconButton(
-                    onClick = { showServerDialog = true },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Configuración de Servidor",
-                        tint = PolloReyColors.TextSecondary.copy(alpha = 0.6f),
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (BuildConfig.DEBUG) {
+                    IconButton(
+                        onClick = { showServerDialog = true },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Configuración de Servidor",
+                            tint = PolloReyColors.TextSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -412,7 +429,7 @@ fun LoginScreen(
         }
     }
 
-    if (showServerDialog) {
+    if (BuildConfig.DEBUG && showServerDialog) {
         var selectedLocalMode by remember(serverConfig) { mutableStateOf(serverConfig.isLocalMode) }
         var localUrlInput by remember(serverConfig) { mutableStateOf(serverConfig.localIpUrl) }
         var validationError by remember { mutableStateOf<String?>(null) }

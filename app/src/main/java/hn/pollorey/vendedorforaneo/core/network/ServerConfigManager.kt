@@ -2,6 +2,7 @@ package hn.pollorey.vendedorforaneo.core.network
 
 import android.content.Context
 import android.content.SharedPreferences
+import hn.pollorey.vendedorforaneo.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,12 +12,12 @@ data class ServerConfig(
     val localIpUrl: String = ServerConfigManager.DEFAULT_LOCAL_URL
 ) {
     val activeRootUrl: String
-        get() = if (isLocalMode) localIpUrl else ServerConfigManager.PROD_URL
+        get() = if (BuildConfig.DEBUG && isLocalMode) localIpUrl else ServerConfigManager.PROD_URL
 }
 
 /**
  * Gestor persistente de entorno (Producción vs. Servidor Local Wi-Fi) para pruebas pre-producción.
- * Por defecto apunta siempre a producción (isLocalMode = false).
+ * En compilaciones release (BuildConfig.DEBUG == false) fuerza siempre producción e ignora cualquier IP local.
  */
 class ServerConfigManager(context: Context) {
 
@@ -26,15 +27,19 @@ class ServerConfigManager(context: Context) {
     private val _config = MutableStateFlow(loadConfig())
     val config: StateFlow<ServerConfig> = _config.asStateFlow()
 
-    fun isLocalMode(): Boolean = _config.value.isLocalMode
+    fun isLocalMode(): Boolean = BuildConfig.DEBUG && _config.value.isLocalMode
 
     fun getLocalIpUrl(): String = _config.value.localIpUrl
 
-    fun getActiveRootUrl(): String = _config.value.activeRootUrl
+    fun getActiveRootUrl(): String = if (BuildConfig.DEBUG) _config.value.activeRootUrl else PROD_URL
 
     fun getActiveApiBaseUrl(): String = "${getActiveRootUrl().trimEnd('/')}/api/mobile/v1/"
 
     fun saveConfig(isLocalMode: Boolean, localIpUrl: String) {
+        if (!BuildConfig.DEBUG) {
+            _config.value = ServerConfig(isLocalMode = false, localIpUrl = DEFAULT_LOCAL_URL)
+            return
+        }
         val cleanLocal = ensureTrailingSlash(localIpUrl.trim().ifBlank { DEFAULT_LOCAL_URL })
         prefs.edit()
             .putBoolean(KEY_IS_LOCAL_MODE, isLocalMode)
@@ -44,6 +49,9 @@ class ServerConfigManager(context: Context) {
     }
 
     private fun loadConfig(): ServerConfig {
+        if (!BuildConfig.DEBUG) {
+            return ServerConfig(isLocalMode = false, localIpUrl = DEFAULT_LOCAL_URL)
+        }
         val isLocal = prefs.getBoolean(KEY_IS_LOCAL_MODE, false)
         val localUrl = ensureTrailingSlash(
             prefs.getString(KEY_LOCAL_IP_URL, DEFAULT_LOCAL_URL).orEmpty().ifBlank { DEFAULT_LOCAL_URL }

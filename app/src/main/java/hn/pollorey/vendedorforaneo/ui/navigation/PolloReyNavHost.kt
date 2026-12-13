@@ -36,7 +36,9 @@ import androidx.navigation.compose.rememberNavController
 import hn.pollorey.vendedorforaneo.AppContainer
 import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
 import hn.pollorey.vendedorforaneo.core.ui.components.ForceUpdateOverlay
+import hn.pollorey.vendedorforaneo.core.ui.components.MandatoryUpdateBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.OfflineStatusBanner
+import hn.pollorey.vendedorforaneo.domain.model.RouteStatus
 import hn.pollorey.vendedorforaneo.ui.billing.BillingScreen
 import hn.pollorey.vendedorforaneo.ui.customers.CustomersScreen
 import hn.pollorey.vendedorforaneo.ui.cxc.CxcCollectionScreen
@@ -105,8 +107,22 @@ fun PolloReyRootApp(container: AppContainer) {
     val forceUpdateState by container.appUpdateManager.requiredUpdate.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val hasPendingOfflineData = (totalPending + conflictInvoices) > 0
+    val hasActiveRoute = currentRoute != null &&
+        currentRoute!!.status != RouteStatus.SIN_CARGA &&
+        currentRoute!!.status != RouteStatus.FINALIZADA
+    val hasMandatoryUpdate = forceUpdateState != null
+    val shouldBlockWithOverlay = hasMandatoryUpdate && !hasActiveRoute && !hasPendingOfflineData
+    val showMandatoryUpdateBanner = hasMandatoryUpdate && (hasActiveRoute || hasPendingOfflineData)
+
     LaunchedEffect(Unit) {
         container.appUpdateManager.checkForUpdate()
+    }
+
+    LaunchedEffect(showMandatoryUpdateBanner, isOnline, loggedInSession) {
+        if (showMandatoryUpdateBanner && isOnline && loggedInSession != null && container.sessionStore.hasAuthenticatedOnline()) {
+            container.syncManager.syncPendingOperations(includeCatalogRefresh = false)
+        }
     }
 
     DisposableEffect(lifecycleOwner, loggedInSession, isOnline) {
@@ -126,7 +142,7 @@ fun PolloReyRootApp(container: AppContainer) {
         }
     }
 
-    if (forceUpdateState != null) {
+    if (shouldBlockWithOverlay) {
         ForceUpdateOverlay(state = forceUpdateState!!)
         return
     }
@@ -142,6 +158,7 @@ fun PolloReyRootApp(container: AppContainer) {
             connectivityMonitor = container.connectivityMonitor,
             pendingCount = totalPending,
             externalErrorMessage = sessionExpiredMessage,
+            mandatoryUpdateBannerState = if (showMandatoryUpdateBanner) forceUpdateState else null,
             onLoginSuccess = { container.clearSessionExpiredMessage() }
         )
         return
@@ -176,6 +193,9 @@ fun PolloReyRootApp(container: AppContainer) {
                         }
                     }
                 )
+                if (showMandatoryUpdateBanner && forceUpdateState != null) {
+                    MandatoryUpdateBanner(state = forceUpdateState!!)
+                }
                 TopAppBar(
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     title = {
@@ -221,6 +241,7 @@ fun PolloReyRootApp(container: AppContainer) {
                     isSyncing = isSyncing,
                     pendingSyncCount = totalPending,
                     conflictCount = conflictInvoices,
+                    hasMandatoryUpdate = hasMandatoryUpdate,
                     routeRepository = container.routeRepository,
                     workflowRepository = container.workflowRepository,
                     sessionRepository = container.sessionRepository,
@@ -323,6 +344,7 @@ fun PolloReyRootApp(container: AppContainer) {
                     routeRepository = container.routeRepository,
                     syncManager = container.syncManager,
                     connectivityMonitor = container.connectivityMonitor,
+                    hasMandatoryUpdate = hasMandatoryUpdate,
                     onGoToTruckLoad = { navController.navigate(Routes.TRUCK_LOAD) }
                 )
             }

@@ -83,6 +83,7 @@ fun DashboardScreen(
     isSyncing: Boolean,
     pendingSyncCount: Int,
     conflictCount: Int,
+    hasMandatoryUpdate: Boolean = false,
     routeRepository: RouteOperationsRepository,
     workflowRepository: WorkflowRepository,
     sessionRepository: SessionRepository,
@@ -151,6 +152,7 @@ fun DashboardScreen(
             invoices = invoices,
             activeTasksCount = activeTasksCount,
             isRefreshingStatus = isRefreshingStatus,
+            hasMandatoryUpdate = hasMandatoryUpdate,
             onRequestRouteLoad = onNavigateTruckLoad,
             onOpenTasks = onNavigateTasks,
             onRefreshStatus = {
@@ -275,12 +277,14 @@ fun DashboardScreen(
             DashboardModuleCard(
                 title = "Solicitar Productos",
                 subtitle = when {
+                    hasMandatoryUpdate -> "Actualización pendiente"
                     activeRequestsCount > 0 -> "$activeRequestsCount solicitud(es) activa(s)"
                     currentRoute?.remoteTransferId != null -> "Carga #${currentRoute.remoteTransferId}"
                     else -> "Pedir a Gerencia"
                 },
                 icon = Icons.Default.LocalShipping,
                 accent = PolloReyColors.AmberSecondary,
+                enabled = !hasMandatoryUpdate,
                 onClick = onNavigateTruckLoad,
                 modifier = Modifier.weight(1f)
             )

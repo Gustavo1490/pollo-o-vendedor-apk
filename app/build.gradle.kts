@@ -36,8 +36,8 @@ android {
         applicationId = "hn.pollorey.vendedorforaneo"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.1.0"
+        versionCode = 8
+        versionName = "1.0.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
