@@ -261,12 +261,21 @@ private fun CatalogProductCard(product: ProductEntity) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${Formatters.money(product.unitPrice)} / ${product.unitOfMeasure.displayName} (${product.unitCode})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = PolloReyColors.CrimsonPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = "${Formatters.money(product.unitPrice)} / ${product.unitOfMeasure.displayName} (${product.unitCode})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PolloReyColors.CrimsonPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (product.minPrice > BigDecimal.ZERO) {
+                            Text(
+                                text = "Precio mínimo: ${Formatters.money(product.minPrice)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PolloReyColors.TextSecondary
+                            )
+                        }
+                    }
                     Surface(
                         color = if (product.warehouseStock > java.math.BigDecimal.ZERO) PolloReyColors.SuccessSoft else Color(0xFFE5E7EB),
                         shape = RoundedCornerShape(6.dp)

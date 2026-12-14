@@ -65,7 +65,23 @@ data class ProductEntity(
     val unitCode: String = "UN",
     val usesDecimals: Boolean = false,
     val warehouseStock: BigDecimal = BigDecimal.ZERO,
+    @ColumnInfo(name = "precio_minimo") val minPrice: BigDecimal = BigDecimal.ZERO,
     val remoteUpdatedAt: String = ""
+)
+
+@Entity(
+    tableName = "precios_especiales_cliente",
+    primaryKeys = ["cliente_id", "producto_id"],
+    indices = [
+        Index(value = ["cliente_id"]),
+        Index(value = ["producto_id"])
+    ]
+)
+data class PrecioEspecialClienteEntity(
+    @ColumnInfo(name = "cliente_id") val clienteId: Long,
+    @ColumnInfo(name = "producto_id") val productoId: Long,
+    @ColumnInfo(name = "precio_especial") val precioEspecial: BigDecimal,
+    @ColumnInfo(name = "actualizado_en") val actualizadoEn: String = ""
 )
 
 @Entity(
@@ -153,7 +169,8 @@ data class RouteLoadItemEntity(
     val unitCodeSnapshot: String = "UN",
     val poundsAvailable: BigDecimal = BigDecimal.ZERO,
     val receivedAt: Long = 0L,
-    val lotCode: String = ""
+    val lotCode: String = "",
+    @ColumnInfo(name = "precio_minimo_snapshot") val minPriceSnapshot: BigDecimal = BigDecimal.ZERO
 )
 
 @Entity(
@@ -236,7 +253,9 @@ data class InvoiceItemEntity(
     val unitCode: String = "UN",
     val units: BigDecimal = BigDecimal.ZERO,
     val pounds: BigDecimal = BigDecimal.ZERO,
-    val discount: BigDecimal = BigDecimal.ZERO
+    val discount: BigDecimal = BigDecimal.ZERO,
+    @ColumnInfo(name = "precio_base") val basePrice: BigDecimal = BigDecimal.ZERO,
+    @ColumnInfo(name = "es_precio_especial") val isSpecialPrice: Boolean = false
 )
 
 @Entity(

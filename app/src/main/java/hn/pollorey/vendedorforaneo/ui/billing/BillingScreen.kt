@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -82,6 +83,7 @@ import hn.pollorey.vendedorforaneo.data.local.dao.InvoiceWithItems
 import hn.pollorey.vendedorforaneo.data.local.entity.CustomerEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteLoadItemEntity
+import hn.pollorey.vendedorforaneo.data.repository.CatalogRepository
 import hn.pollorey.vendedorforaneo.data.repository.CustomerRepository
 import hn.pollorey.vendedorforaneo.data.repository.RouteOperationsRepository
 import hn.pollorey.vendedorforaneo.data.sync.SyncManager
@@ -116,6 +118,7 @@ fun BillingScreen(
     currentRoute: RouteEntity?,
     routeRepository: RouteOperationsRepository,
     customerRepository: CustomerRepository,
+    catalogRepository: CatalogRepository,
     fiscalConfigProvider: FiscalDocumentConfigProvider,
     printerManager: ZebraPrinterManager,
     syncManager: SyncManager,
@@ -166,6 +169,11 @@ fun BillingScreen(
         loadItems.filter { it.remainingQuantity > BigDecimal.ZERO }
     }
     val customers by customerRepository.observeAll().collectAsState(initial = emptyList())
+    val catalogProducts by catalogRepository.observeAllProducts().collectAsState(initial = emptyList())
+    val specialPrices by catalogRepository.observeAllSpecialPrices().collectAsState(initial = emptyList())
+
+    val pricingViewModel = remember { BillingPricingViewModel() }
+    val manualUnitPrices by pricingViewModel.manualUnitPrices.collectAsState()
 
     var step by remember { mutableStateOf(SaleStep.STEP1_CUSTOMER_DOC) }
 
@@ -177,9 +185,10 @@ fun BillingScreen(
     var llevaCai by remember { mutableStateOf(false) }
     var showQuickCustomerDialog by remember { mutableStateOf(false) }
 
-    // Paso 2: Productos del Camión + Descuento + ISV
+    // Paso 2: Productos del Camión + Precio Especial / Descuento Manual + ISV
     val cartQuantities = remember { mutableStateMapOf<Long, BigDecimal>() }
     var editingLoadItem by remember { mutableStateOf<RouteLoadItemEntity?>(null) }
+    var editingPriceItem by remember { mutableStateOf<RouteLoadItemEntity?>(null) }
     var taxRatePercent by remember { mutableIntStateOf(0) } // 0, 15, o 18
 
     // Paso 3: Cobro y Comprobante
@@ -199,7 +208,44 @@ fun BillingScreen(
     var isPrinting by remember { mutableStateOf(false) }
     var receiptFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
+    val productsByRemoteId = remember(catalogProducts) {
+        catalogProducts.mapNotNull { p -> p.remoteId?.let { it to p } }.toMap()
+    }
+    val productsByCode = remember(catalogProducts) {
+        catalogProducts.associateBy { it.code.trim().uppercase() }
+    }
+    val productsByLocalId = remember(catalogProducts) {
+        catalogProducts.associateBy { it.id }
+    }
+    val specialPricesByKey = remember(specialPrices) {
+        specialPrices.associateBy { it.clienteId to it.productoId }
+    }
+
     val loadById = remember(loadItems) { loadItems.associateBy { it.id } }
+    val pricingByLoadItemId = remember(
+        loadItems,
+        selectedCustomer,
+        isCounterSale,
+        productsByRemoteId,
+        productsByCode,
+        productsByLocalId,
+        specialPricesByKey,
+        manualUnitPrices
+    ) {
+        loadItems.associate { item ->
+            item.id to BillingPricingEngine.resolveLinePricing(
+                loadItem = item,
+                customer = selectedCustomer,
+                isCounterSale = isCounterSale,
+                productsByRemoteId = productsByRemoteId,
+                productsByCode = productsByCode,
+                productsByLocalId = productsByLocalId,
+                specialPricesByKey = specialPricesByKey,
+                manualUnitPriceOverride = manualUnitPrices[item.id]
+            )
+        }
+    }
+
     val cartLines = remember(cartQuantities.toMap(), loadById) {
         cartQuantities.entries.mapNotNull { (loadId, qty) ->
             val item = loadById[loadId]
@@ -207,40 +253,26 @@ fun BillingScreen(
         }
     }
 
-    val discountPercent = if (!isCounterSale) (selectedCustomer?.discountPercent ?: BigDecimal.ZERO) else BigDecimal.ZERO
-    val grossSubtotal = remember(cartLines) {
-        Formatters.scaleMoney(
-            cartLines.fold(BigDecimal.ZERO) { acc, (item, qty) ->
-                acc.add(Formatters.scaleMoney(qty.multiply(item.unitPriceSnapshot)))
-            }
+    val cartTotals = remember(cartLines, pricingByLoadItemId, taxRatePercent) {
+        BillingPricingEngine.calculateCartTotals(
+            cartLines = cartLines,
+            pricingByLoadItemId = pricingByLoadItemId,
+            taxRatePercent = taxRatePercent
         )
     }
-    val discountAmount = remember(grossSubtotal, discountPercent) {
-        if (discountPercent > BigDecimal.ZERO) {
-            Formatters.scaleMoney(
-                grossSubtotal.multiply(discountPercent).divide(BigDecimal("100"), 4, RoundingMode.HALF_UP)
-            )
-        } else BigDecimal.ZERO.setScale(2)
-    }
-    val netSubtotal = remember(grossSubtotal, discountAmount) {
-        Formatters.scaleMoney(grossSubtotal.subtract(discountAmount).coerceAtLeast(BigDecimal.ZERO))
-    }
-    val taxAmount = remember(netSubtotal, taxRatePercent) {
-        if (taxRatePercent > 0) {
-            Formatters.scaleMoney(
-                netSubtotal.multiply(BigDecimal(taxRatePercent)).divide(BigDecimal("100"), 4, RoundingMode.HALF_UP)
-            )
-        } else BigDecimal.ZERO.setScale(2)
-    }
-    val totalToCharge = remember(netSubtotal, taxAmount) {
-        Formatters.scaleMoney(netSubtotal.add(taxAmount))
-    }
+    val grossSubtotal = cartTotals.grossNormalSubtotal
+    val discountAmount = cartTotals.discountTotal
+    val netSubtotal = cartTotals.netSubtotal
+    val taxAmount = cartTotals.taxAmount
+    val totalToCharge = cartTotals.totalToCharge
 
     val cashReceivedAmount = cashReceivedInput.toBigDecimalOrNull()?.let { Formatters.scaleMoney(it) } ?: BigDecimal.ZERO.setScale(2)
     val changeAmount = Formatters.scaleMoney(cashReceivedAmount.subtract(totalToCharge).coerceAtLeast(BigDecimal.ZERO))
 
     fun resetSaleFlow() {
         cartQuantities.clear()
+        pricingViewModel.reset()
+        editingPriceItem = null
         isCounterSale = true
         selectedCustomer = null
         customerSearch = ""
@@ -311,6 +343,9 @@ fun BillingScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
+                                    if (!isCounterSale || selectedCustomer != null) {
+                                        pricingViewModel.onCustomerChanged()
+                                    }
                                     isCounterSale = true
                                     selectedCustomer = null
                                     errorMessage = null
@@ -435,6 +470,9 @@ fun BillingScreen(
 
                         Card(
                             onClick = {
+                                if (isCounterSale || selectedCustomer?.id != customer.id) {
+                                    pricingViewModel.onCustomerChanged()
+                                }
                                 isCounterSale = false
                                 selectedCustomer = customer
                                 errorMessage = null
@@ -562,13 +600,16 @@ fun BillingScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
+                        val specialPriceItemsCount = remember(availableTruckItems, pricingByLoadItemId) {
+                            availableTruckItems.count { pricingByLoadItemId[it.id]?.specialPrice != null }
+                        }
                         SectionCard(
                             title = "Paso 2 — Productos del Camión",
                             subtitle = "Solo se muestran artículos con existencia física en este vehículo."
                         ) {
-                            if (discountPercent > BigDecimal.ZERO) {
+                            if (specialPriceItemsCount > 0) {
                                 NoticeBanner(
-                                    text = "Descuento nivel cliente activo: ${discountPercent.stripTrailingZeros().toPlainString()}% aplicado automáticamente.",
+                                    text = "Este cliente tiene precio especial en $specialPriceItemsCount producto(s) del camión. Se carga automáticamente y puede ajustarse respetando el mínimo.",
                                     isError = false
                                 )
                             }
@@ -587,6 +628,16 @@ fun BillingScreen(
                         items(availableTruckItems, key = { it.id }) { item ->
                             val currentQty = cartQuantities[item.id] ?: BigDecimal.ZERO
                             val stepDelta = if (item.unitSnapshot == UnitOfMeasure.LIBRA) BigDecimal("1.000") else BigDecimal.ONE
+                            val pricing = pricingByLoadItemId[item.id] ?: BillingPricingEngine.resolveLinePricing(
+                                loadItem = item,
+                                customer = selectedCustomer,
+                                isCounterSale = isCounterSale,
+                                productsByRemoteId = productsByRemoteId,
+                                productsByCode = productsByCode,
+                                productsByLocalId = productsByLocalId,
+                                specialPricesByKey = specialPricesByKey,
+                                manualUnitPriceOverride = manualUnitPrices[item.id]
+                            )
 
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -599,60 +650,127 @@ fun BillingScreen(
                                     if (currentQty > BigDecimal.ZERO) PolloReyColors.SuccessGreen else PolloReyColors.BorderSubtle
                                 )
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${item.productCodeSnapshot} • ${item.productNameSnapshot}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = buildString {
-                                                append("Disp: ${Formatters.quantity(item.remainingQuantity, item.unitSnapshot)}")
-                                                if (item.lotCode.isNotBlank()) append(" • Lote: ${item.lotCode}")
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = PolloReyColors.InfoBlue,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "Precio: ${Formatters.money(item.unitPriceSnapshot)} / ${item.unitSnapshot.shortLabel}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = PolloReyColors.TextSecondary
-                                        )
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            enabled = currentQty > BigDecimal.ZERO,
-                                            onClick = {
-                                                val next = currentQty.subtract(stepDelta)
-                                                if (next <= BigDecimal.ZERO) cartQuantities.remove(item.id)
-                                                else cartQuantities[item.id] = Formatters.scaleQuantity(next)
-                                            }
-                                        ) {
-                                            Icon(Icons.Default.Remove, contentDescription = "Restar")
-                                        }
-                                        TextButton(onClick = { editingLoadItem = item }) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = Formatters.quantityNumber(currentQty),
-                                                style = MaterialTheme.typography.titleMedium,
+                                                text = "${item.productCodeSnapshot} • ${item.productNameSnapshot}",
+                                                style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold
                                             )
-                                        }
-                                        IconButton(
-                                            enabled = currentQty < item.remainingQuantity,
-                                            onClick = {
-                                                val next = currentQty.add(stepDelta).coerceAtMost(item.remainingQuantity)
-                                                cartQuantities[item.id] = Formatters.scaleQuantity(next)
+                                            Text(
+                                                text = buildString {
+                                                    append("Disp: ${Formatters.quantity(item.remainingQuantity, item.unitSnapshot)}")
+                                                    if (item.lotCode.isNotBlank()) append(" • Lote: ${item.lotCode}")
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = PolloReyColors.InfoBlue,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${Formatters.money(pricing.appliedPrice)} / ${item.unitSnapshot.shortLabel}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = PolloReyColors.CrimsonPrimary
+                                                )
+                                                if (pricing.isSpecialPriceActive) {
+                                                    CustomerBadge(
+                                                        text = "Precio especial",
+                                                        bg = PolloReyColors.InfoBlue.copy(alpha = 0.14f),
+                                                        fg = PolloReyColors.InfoBlue
+                                                    )
+                                                } else if (pricing.isManuallyAdjusted) {
+                                                    CustomerBadge(
+                                                        text = "Precio ajustado",
+                                                        bg = PolloReyColors.WarningAmber.copy(alpha = 0.18f),
+                                                        fg = PolloReyColors.AmberDark
+                                                    )
+                                                }
                                             }
+                                            Text(
+                                                text = buildString {
+                                                    append("Normal: ${Formatters.money(pricing.normalPrice)}")
+                                                    if (pricing.minPrice > BigDecimal.ZERO) {
+                                                        append(" • Mín: ${Formatters.money(pricing.minPrice)}")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PolloReyColors.TextSecondary
+                                            )
+                                        }
+
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                enabled = currentQty > BigDecimal.ZERO,
+                                                onClick = {
+                                                    val next = currentQty.subtract(stepDelta)
+                                                    if (next <= BigDecimal.ZERO) cartQuantities.remove(item.id)
+                                                    else cartQuantities[item.id] = Formatters.scaleQuantity(next)
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.Remove, contentDescription = "Restar")
+                                            }
+                                            TextButton(onClick = { editingLoadItem = item }) {
+                                                Text(
+                                                    text = Formatters.quantityNumber(currentQty),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            IconButton(
+                                                enabled = currentQty < item.remainingQuantity,
+                                                onClick = {
+                                                    val next = currentQty.add(stepDelta).coerceAtMost(item.remainingQuantity)
+                                                    cartQuantities[item.id] = Formatters.scaleQuantity(next)
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = "Sumar")
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { editingPriceItem = item },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                         ) {
-                                            Icon(Icons.Default.Add, contentDescription = "Sumar")
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Editar precio",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = if (pricing.isManuallyAdjusted) "Cambiar precio / desc." else "Editar precio / desc.",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        if (currentQty > BigDecimal.ZERO) {
+                                            val lineSub = Formatters.scaleMoney(currentQty.multiply(pricing.appliedPrice))
+                                            Text(
+                                                text = "Subt: ${Formatters.money(lineSub)}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PolloReyColors.TextPrimary
+                                            )
                                         }
                                     }
                                 }
@@ -676,10 +794,10 @@ fun BillingScreen(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            SummaryRow("Subtotal bruto:", Formatters.money(grossSubtotal))
                             if (discountAmount > BigDecimal.ZERO) {
+                                SummaryRow("Subtotal precio normal:", Formatters.money(grossSubtotal))
                                 SummaryRow(
-                                    "Descuento (${discountPercent.stripTrailingZeros().toPlainString()}%):",
+                                    "Descuento / Ahorro:",
                                     "-${Formatters.money(discountAmount)}",
                                     valueColor = PolloReyColors.SuccessGreen
                                 )
@@ -944,6 +1062,11 @@ fun BillingScreen(
                                     errorMessage = "Ingrese el número de referencia o voucher bancario."
                                     return@PrimaryActionButton
                                 }
+                                val priceFloorError = pricingViewModel.validateCartBeforeCheckout(cartLines, pricingByLoadItemId)
+                                if (priceFloorError != null) {
+                                    errorMessage = priceFloorError
+                                    return@PrimaryActionButton
+                                }
                                 scope.launch {
                                     isSubmitting = true
                                     errorMessage = null
@@ -968,15 +1091,20 @@ fun BillingScreen(
                                             paymentMethod = paymentMethod,
                                             paymentReference = if (paymentMethod == PaymentMethod.TRANSFERENCIA) paymentReference.trim() else "",
                                             bankName = if (paymentMethod == PaymentMethod.TRANSFERENCIA) selectedBank else "",
-                                            discountPercent = discountPercent,
+                                            discountPercent = BigDecimal.ZERO,
                                             taxRatePercent = taxRatePercent,
                                             cashReceived = effectiveCash,
                                             changeGiven = effectiveChange,
                                             items = cartLines.map { (loadItem, qty) ->
+                                                val pricing = pricingByLoadItemId[loadItem.id]
                                                 InvoiceLineRequest(
                                                     loadItemId = loadItem.id,
                                                     productId = loadItem.productId,
-                                                    quantity = qty
+                                                    quantity = qty,
+                                                    appliedUnitPrice = pricing?.appliedPrice ?: loadItem.unitPriceSnapshot,
+                                                    baseUnitPrice = pricing?.normalPrice ?: loadItem.unitPriceSnapshot,
+                                                    minUnitPrice = pricing?.minPrice ?: loadItem.minPriceSnapshot,
+                                                    isSpecialPrice = pricing?.isSpecialPriceActive ?: false
                                                 )
                                             }
                                         )
@@ -1048,7 +1176,11 @@ fun BillingScreen(
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                                 doc.items.forEach { line ->
-                                    val origLine = Formatters.scaleMoney(line.quantity.multiply(line.unitPrice))
+                                    val origLine = if (line.basePrice > BigDecimal.ZERO) {
+                                        Formatters.scaleMoney(line.quantity.multiply(line.basePrice))
+                                    } else {
+                                        Formatters.scaleMoney(line.lineSubtotal.add(line.discount))
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1058,13 +1190,14 @@ fun BillingScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("${line.productCode} ${line.productName}", fontWeight = FontWeight.Medium)
                                             Text(
-                                                "${Formatters.quantity(line.quantity, line.unitOfMeasure)} x ${Formatters.money(line.unitPrice)}",
+                                                "${Formatters.quantity(line.quantity, line.unitOfMeasure)} x ${Formatters.money(line.unitPrice)}" +
+                                                    if (line.isSpecialPrice) " • Precio especial" else "",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = PolloReyColors.TextSecondary
                                             )
                                             if (line.discount > BigDecimal.ZERO) {
                                                 Text(
-                                                    "Precio orig: ${Formatters.money(origLine)} • Desc: -${Formatters.money(line.discount)}",
+                                                    "Precio normal: ${Formatters.money(origLine)} • Ahorro: -${Formatters.money(line.discount)}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = PolloReyColors.SuccessGreen
                                                 )
@@ -1224,6 +1357,48 @@ fun BillingScreen(
         )
     }
 
+    if (editingPriceItem != null) {
+        val target = editingPriceItem!!
+        val pricing = pricingByLoadItemId[target.id] ?: BillingPricingEngine.resolveLinePricing(
+            loadItem = target,
+            customer = selectedCustomer,
+            isCounterSale = isCounterSale,
+            productsByRemoteId = productsByRemoteId,
+            productsByCode = productsByCode,
+            productsByLocalId = productsByLocalId,
+            specialPricesByKey = specialPricesByKey,
+            manualUnitPriceOverride = manualUnitPrices[target.id]
+        )
+        EditLinePriceDialog(
+            productName = "${target.productCodeSnapshot} • ${target.productNameSnapshot}",
+            unitLabel = target.unitSnapshot.shortLabel,
+            pricing = pricing,
+            onApplyUnitPrice = { candidatePrice ->
+                pricingViewModel.applyManualUnitPrice(
+                    loadItemId = target.id,
+                    candidatePrice = candidatePrice,
+                    minPrice = pricing.minPrice
+                )
+            },
+            onApplyDiscount = { discountPerUnit ->
+                pricingViewModel.applyManualDiscount(
+                    loadItemId = target.id,
+                    referencePrice = pricing.initialPrice,
+                    discountPerUnit = discountPerUnit,
+                    minPrice = pricing.minPrice
+                )
+            },
+            onResetPrice = {
+                pricingViewModel.clearManualPrice(target.id)
+                editingPriceItem = null
+            },
+            onDismiss = {
+                pricingViewModel.clearError()
+                editingPriceItem = null
+            }
+        )
+    }
+
     if (showQuickCustomerDialog) {
         CustomerRegisterDialog(
             onDismiss = { showQuickCustomerDialog = false },
@@ -1232,6 +1407,7 @@ fun BillingScreen(
                     val res = customerRepository.registerCustomer(name, phone, zone, route, address)
                     if (res.isSuccess) {
                         val created = res.getOrThrow().first
+                        pricingViewModel.onCustomerChanged()
                         isCounterSale = false
                         selectedCustomer = created
                         showQuickCustomerDialog = false
@@ -1243,6 +1419,204 @@ fun BillingScreen(
             }
         )
     }
+}
+
+@Composable
+private fun EditLinePriceDialog(
+    productName: String,
+    unitLabel: String,
+    pricing: ResolvedLinePricing,
+    onApplyUnitPrice: (BigDecimal) -> PriceValidationResult,
+    onApplyDiscount: (BigDecimal) -> PriceValidationResult,
+    onResetPrice: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var useDiscountMode by remember(pricing.loadItemId) { mutableStateOf(false) }
+    var unitPriceInput by remember(pricing.loadItemId, pricing.appliedPrice) {
+        mutableStateOf(Formatters.apiDecimal2(pricing.appliedPrice))
+    }
+    var discountInput by remember(pricing.loadItemId, pricing.appliedPrice, pricing.initialPrice) {
+        val currentDisc = pricing.initialPrice.subtract(pricing.appliedPrice).coerceAtLeast(BigDecimal.ZERO)
+        mutableStateOf(if (currentDisc > BigDecimal.ZERO) Formatters.apiDecimal2(currentDisc) else "")
+    }
+    var submitError by remember(pricing.loadItemId) { mutableStateOf<String?>(null) }
+
+    val liveValidation: PriceValidationResult? = remember(useDiscountMode, unitPriceInput, discountInput, pricing) {
+        if (!useDiscountMode) {
+            val parsed = Formatters.parseDecimal(unitPriceInput)
+            if (parsed == null) null
+            else BillingPricingEngine.validateUnitPrice(parsed, pricing.minPrice)
+        } else {
+            val parsed = if (discountInput.isBlank()) BigDecimal.ZERO else Formatters.parseDecimal(discountInput)
+            if (parsed == null) null
+            else BillingPricingEngine.validateManualDiscount(pricing.initialPrice, parsed, pricing.minPrice)
+        }
+    }
+
+    val liveError = (liveValidation as? PriceValidationResult.Invalid)?.errorMessage ?: submitError
+    val previewPrice = (liveValidation as? PriceValidationResult.Valid)?.validatedPrice
+    val canConfirm = liveValidation is PriceValidationResult.Valid
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar precio / descuento", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = productName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Surface(
+                    color = PolloReyColors.SurfaceBackground,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Precio normal: ${Formatters.money(pricing.normalPrice)} / $unitLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PolloReyColors.TextPrimary
+                        )
+                        if (pricing.specialPrice != null) {
+                            Text(
+                                text = "Precio especial cliente: ${Formatters.money(pricing.specialPrice)} / $unitLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PolloReyColors.InfoBlue,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (pricing.minPrice > BigDecimal.ZERO) {
+                            Text(
+                                text = "Precio mínimo permitido: ${Formatters.money(pricing.minPrice)} / $unitLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PolloReyColors.AmberDark,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !useDiscountMode,
+                        onClick = {
+                            useDiscountMode = false
+                            submitError = null
+                        },
+                        label = { Text("Precio unit.") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = useDiscountMode,
+                        onClick = {
+                            useDiscountMode = true
+                            submitError = null
+                        },
+                        label = { Text("Desc. manual") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (!useDiscountMode) {
+                    OutlinedTextField(
+                        value = unitPriceInput,
+                        onValueChange = {
+                            unitPriceInput = it
+                            submitError = null
+                        },
+                        label = { Text("Nuevo precio unitario (L)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = liveError != null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = discountInput,
+                        onValueChange = {
+                            discountInput = it
+                            submitError = null
+                        },
+                        label = { Text("Descuento por $unitLabel (L)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = liveError != null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (previewPrice != null) {
+                    Text(
+                        text = "Precio a aplicar: ${Formatters.money(previewPrice)} / $unitLabel",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = PolloReyColors.SuccessGreen
+                    )
+                }
+
+                if (liveError != null) {
+                    Text(
+                        text = liveError,
+                        color = PolloReyColors.ErrorRed,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (pricing.isManuallyAdjusted) {
+                    TextButton(
+                        onClick = onResetPrice,
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            text = "Restablecer a ${Formatters.money(pricing.initialPrice)}",
+                            color = PolloReyColors.InfoBlue
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = canConfirm,
+                onClick = {
+                    val result = if (!useDiscountMode) {
+                        val parsed = Formatters.parseDecimal(unitPriceInput)
+                        if (parsed == null) {
+                            submitError = "Ingrese un precio válido."
+                            return@Button
+                        }
+                        onApplyUnitPrice(parsed)
+                    } else {
+                        val parsed = if (discountInput.isBlank()) BigDecimal.ZERO else Formatters.parseDecimal(discountInput)
+                        if (parsed == null) {
+                            submitError = "Ingrese un descuento válido."
+                            return@Button
+                        }
+                        onApplyDiscount(parsed)
+                    }
+                    when (result) {
+                        is PriceValidationResult.Valid -> onDismiss()
+                        is PriceValidationResult.Invalid -> submitError = result.errorMessage
+                    }
+                }
+            ) {
+                Text("Aplicar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 @Composable

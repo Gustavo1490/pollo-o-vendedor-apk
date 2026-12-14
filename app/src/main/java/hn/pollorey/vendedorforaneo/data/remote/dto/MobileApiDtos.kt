@@ -121,6 +121,7 @@ data class ProductDto(
     @SerializedName("unidad") val unidad: String? = "unidad",
     @SerializedName("unidad_medida") val unidadMedida: String? = "UN",
     @SerializedName(value = "precio_vigente", alternate = ["precio", "price", "precio_base"]) val precioVigente: String = "0.00",
+    @SerializedName(value = "precio_minimo", alternate = ["min_price", "precio_min"]) val precioMinimo: String? = null,
     @SerializedName(value = "existencia_bodega", alternate = ["stock", "disponible", "disponible_bodega"]) val existenciaBodega: String? = null,
     @SerializedName("usa_decimales") val usaDecimales: Boolean = false,
     @SerializedName(value = "activo", alternate = ["is_active", "active"]) val activoRaw: Boolean? = null,
@@ -137,11 +138,25 @@ data class ProductDto(
     }
 }
 
+data class SpecialPriceDto(
+    @SerializedName("cliente_id") val clienteId: Long? = null,
+    @SerializedName("producto_id") val productoId: Long,
+    @SerializedName(value = "precio_especial", alternate = ["precio", "price"]) val precioEspecial: String = "0.00",
+    @SerializedName("actualizado_en") val actualizadoEn: String? = ""
+)
+
+data class SpecialPricesResponse(
+    @SerializedName("count") val count: Int = 0,
+    @SerializedName("server_time") val serverTime: String? = null,
+    @SerializedName(value = "results", alternate = ["precios_especiales"]) val results: List<SpecialPriceDto> = emptyList()
+)
+
 data class ProductsResponse(
     @SerializedName("count") val count: Int = 0,
     @SerializedName("incremental") val incremental: Boolean = false,
     @SerializedName("server_time") val serverTime: String? = null,
-    @SerializedName("results") val results: List<ProductDto> = emptyList()
+    @SerializedName("results") val results: List<ProductDto> = emptyList(),
+    @SerializedName("precios_especiales") val preciosEspeciales: List<SpecialPriceDto>? = null
 )
 
 // =========================
@@ -176,7 +191,8 @@ data class CustomerDto(
     @SerializedName("limite_credito") val limiteCredito: String? = "0.00",
     @SerializedName("descuento_porcentaje") val descuentoPorcentaje: String? = "0.00",
     @SerializedName("solo_contado") val soloContado: Boolean = true,
-    @SerializedName("credito_autorizado") val creditoAutorizado: Boolean? = null
+    @SerializedName("credito_autorizado") val creditoAutorizado: Boolean? = null,
+    @SerializedName("precios_especiales") val preciosEspeciales: List<SpecialPriceDto>? = null
 )
 
 data class CustomersResponse(
@@ -185,7 +201,8 @@ data class CustomersResponse(
     @SerializedName("zonas") val zonas: List<CatalogOptionDto> = emptyList(),
     @SerializedName("rutas") val rutas: List<CatalogOptionDto> = emptyList(),
     @SerializedName("server_time") val serverTime: String? = null,
-    @SerializedName("results") val results: List<CustomerDto> = emptyList()
+    @SerializedName("results") val results: List<CustomerDto> = emptyList(),
+    @SerializedName("precios_especiales") val preciosEspeciales: List<SpecialPriceDto>? = null
 )
 
 data class CustomerCreateRequest(
@@ -233,7 +250,8 @@ data class TransferLineDto(
     @SerializedName("despachado") val despachado: String? = "0.000",
     @SerializedName("vendido") val vendido: String = "0.000",
     @SerializedName("disponible") val disponible: String = "0.000",
-    @SerializedName("precio_vigente") val precioVigente: String = "0.00"
+    @SerializedName("precio_vigente") val precioVigente: String = "0.00",
+    @SerializedName(value = "precio_minimo", alternate = ["min_price", "precio_min"]) val precioMinimo: String? = null
 )
 
 data class TransferDto(
@@ -302,6 +320,8 @@ data class InvoiceLineUploadRequest(
     @SerializedName("libras") val libras: String,
     @SerializedName("cantidad") val cantidad: String,
     @SerializedName("precio_unitario") val precioUnitario: String,
+    @SerializedName("precio_base") val precioBase: String? = null,
+    @SerializedName("es_precio_especial") val esPrecioEspecial: Boolean = false,
     @SerializedName("descuento") val descuento: String = "0.00",
     @SerializedName("importe") val importe: String
 )

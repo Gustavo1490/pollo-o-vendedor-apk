@@ -349,6 +349,10 @@ class SyncManager(
                     libras = Formatters.apiDecimal3(line.pounds),
                     cantidad = Formatters.apiDecimal3(line.quantity),
                     precioUnitario = Formatters.apiDecimal2(line.unitPrice),
+                    precioBase = Formatters.apiDecimal2(
+                        if (line.basePrice > java.math.BigDecimal.ZERO) line.basePrice else line.unitPrice
+                    ),
+                    esPrecioEspecial = line.isSpecialPrice,
                     descuento = Formatters.apiDecimal2(line.discount),
                     importe = Formatters.apiDecimal2(line.lineSubtotal)
                 )

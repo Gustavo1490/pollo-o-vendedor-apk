@@ -30,6 +30,7 @@ import hn.pollorey.vendedorforaneo.data.remote.dto.ProductsResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.ProfileResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.RefreshResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialPricesResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestCreateBody
 import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestCreateResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.SpecialProductRequestListResponse
@@ -81,6 +82,12 @@ interface MobileApiService {
     suspend fun getCategories(
         @Query("updated_after") updatedAfter: String? = null
     ): Response<CategoriesResponse>
+
+    @GET("precios-especiales/")
+    suspend fun getSpecialPrices(): Response<SpecialPricesResponse>
+
+    @GET("special-prices/")
+    suspend fun getSpecialPricesAlt(): Response<SpecialPricesResponse>
 
     // 4. Clientes
     @GET("customers/")

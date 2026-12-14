@@ -13,6 +13,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.CxcPaymentEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InventoryMovementEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceItemEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.PrecioEspecialClienteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrinterConfigEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
@@ -212,6 +213,12 @@ class CatalogRepository(
 
     fun observeActiveProducts(): Flow<List<ProductEntity>> = database.productDao().observeActive()
 
+    fun observeAllSpecialPrices(): Flow<List<PrecioEspecialClienteEntity>> =
+        database.specialPriceDao().observeAll()
+
+    fun observeSpecialPricesForCustomer(clienteId: Long): Flow<List<PrecioEspecialClienteEntity>> =
+        database.specialPriceDao().observeForCustomer(clienteId)
+
     suspend fun syncCatalogFromServer(forceFull: Boolean = false): Result<String> {
         if (!connectivityMonitor.refreshNow()) {
             return Result.failure(IllegalStateException("Sin conexión. Mostrando catálogo local guardado en el dispositivo."))
@@ -224,6 +231,9 @@ class CatalogRepository(
             var categoriesCount = 0
             var productsCount = 0
             var customersCount = 0
+            var specialPricesCount = 0
+            val collectedSpecialPrices = linkedMapOf<Pair<Long, Long>, PrecioEspecialClienteEntity>()
+            var receivedSpecialPricesPayload = false
 
             // 1. Categorías
             val catResp = apiService.getCategories(
@@ -274,6 +284,9 @@ class CatalogRepository(
                         val existing = database.productDao().getByRemoteId(dto.id)
                             ?: database.productDao().getByExactCode(dto.codigo)
                         val parsedPrice = Formatters.parseDecimal(dto.precioVigente) ?: BigDecimal.ZERO
+                        val parsedMinPrice = Formatters.scaleMoney(
+                            Formatters.parseDecimal(dto.precioMinimo) ?: BigDecimal.ZERO
+                        )
                         val parsedWarehouseStock = Formatters.scaleQuantity(
                             Formatters.parseDecimal(dto.existenciaBodega) ?: BigDecimal.ZERO
                         )
@@ -288,6 +301,7 @@ class CatalogRepository(
                                     name = dto.descripcion,
                                     description = dto.categoriaNombre.orEmpty(),
                                     unitPrice = Formatters.scaleMoney(parsedPrice),
+                                    minPrice = parsedMinPrice,
                                     unitOfMeasure = unit,
                                     unitCode = unitCode,
                                     usesDecimals = dto.usaDecimales,
@@ -307,6 +321,7 @@ class CatalogRepository(
                                     name = dto.descripcion,
                                     description = dto.categoriaNombre.orEmpty(),
                                     unitPrice = Formatters.scaleMoney(parsedPrice),
+                                    minPrice = parsedMinPrice,
                                     unitOfMeasure = unit,
                                     unitCode = unitCode,
                                     usesDecimals = dto.usaDecimales,
@@ -318,6 +333,21 @@ class CatalogRepository(
                                     createdAt = now,
                                     updatedAt = now
                                 )
+                            )
+                        }
+                    }
+                }
+                body.preciosEspeciales?.let { spList ->
+                    receivedSpecialPricesPayload = true
+                    for (sp in spList) {
+                        val cId = sp.clienteId ?: continue
+                        val price = Formatters.parseDecimal(sp.precioEspecial) ?: continue
+                        if (price > BigDecimal.ZERO) {
+                            collectedSpecialPrices[cId to sp.productoId] = PrecioEspecialClienteEntity(
+                                clienteId = cId,
+                                productoId = sp.productoId,
+                                precioEspecial = Formatters.scaleMoney(price),
+                                actualizadoEn = sp.actualizadoEn.orEmpty()
                             )
                         }
                     }
@@ -336,14 +366,78 @@ class CatalogRepository(
                 database.withTransaction {
                     for (dto in body.results) {
                         upsertCustomerFromDto(dto)
+                        dto.preciosEspeciales?.let { nestedList ->
+                            receivedSpecialPricesPayload = true
+                            for (sp in nestedList) {
+                                val cId = sp.clienteId ?: dto.id
+                                val price = Formatters.parseDecimal(sp.precioEspecial) ?: continue
+                                if (price > BigDecimal.ZERO) {
+                                    collectedSpecialPrices[cId to sp.productoId] = PrecioEspecialClienteEntity(
+                                        clienteId = cId,
+                                        productoId = sp.productoId,
+                                        precioEspecial = Formatters.scaleMoney(price),
+                                        actualizadoEn = sp.actualizadoEn.orEmpty()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                body.preciosEspeciales?.let { spList ->
+                    receivedSpecialPricesPayload = true
+                    for (sp in spList) {
+                        val cId = sp.clienteId ?: continue
+                        val price = Formatters.parseDecimal(sp.precioEspecial) ?: continue
+                        if (price > BigDecimal.ZERO) {
+                            collectedSpecialPrices[cId to sp.productoId] = PrecioEspecialClienteEntity(
+                                clienteId = cId,
+                                productoId = sp.productoId,
+                                precioEspecial = Formatters.scaleMoney(price),
+                                actualizadoEn = sp.actualizadoEn.orEmpty()
+                            )
+                        }
                     }
                 }
                 customersCount = body.results.size
                 body.serverTime?.let { sessionStore.setLastCustomersSync(it) }
             }
 
+            // 4. Precios especiales por cliente (endpoint dedicado con respaldo silencioso si el backend los embebe o aún no lo expone)
+            runCatching {
+                val spResp = apiService.getSpecialPrices().let { first ->
+                    if (first.code() == 404) apiService.getSpecialPricesAlt() else first
+                }
+                if (spResp.isSuccessful) {
+                    receivedSpecialPricesPayload = true
+                    spResp.body()?.results.orEmpty().forEach { sp ->
+                        val cId = sp.clienteId ?: return@forEach
+                        val price = Formatters.parseDecimal(sp.precioEspecial) ?: return@forEach
+                        if (price > BigDecimal.ZERO) {
+                            collectedSpecialPrices[cId to sp.productoId] = PrecioEspecialClienteEntity(
+                                clienteId = cId,
+                                productoId = sp.productoId,
+                                precioEspecial = Formatters.scaleMoney(price),
+                                actualizadoEn = sp.actualizadoEn.orEmpty()
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (receivedSpecialPricesPayload) {
+                val specialEntities = collectedSpecialPrices.values.toList()
+                database.withTransaction {
+                    database.specialPriceDao().deleteAll()
+                    if (specialEntities.isNotEmpty()) {
+                        database.specialPriceDao().upsertAll(specialEntities)
+                    }
+                }
+                specialPricesCount = specialEntities.size
+            }
+
+            val specialSuffix = if (specialPricesCount > 0) ", $specialPricesCount precios esp." else ""
             Result.success(
-                "Catálogo actualizado: $productsCount prod., $categoriesCount cat., $customersCount clientes."
+                "Catálogo actualizado: $productsCount prod., $categoriesCount cat., $customersCount clientes$specialSuffix."
             )
         } catch (t: Throwable) {
             Result.failure(IllegalStateException(ApiErrorParser.parseThrowable(t, sessionStore.getApiBaseUrl()), t))
@@ -1061,6 +1155,11 @@ class RouteOperationsRepository(
                     val localProduct = database.productDao().getByRemoteId(line.productoId)
                         ?: database.productDao().getByExactCode(line.codigo)
                     val localProdId = localProduct?.id ?: line.productoId
+                    val minPriceSnap = Formatters.scaleMoney(
+                        Formatters.parseDecimal(line.precioMinimo)?.takeIf { it > BigDecimal.ZERO }
+                            ?: localProduct?.minPrice
+                            ?: BigDecimal.ZERO
+                    )
                     val poundsAvail = if (unit == UnitOfMeasure.LIBRA) available else BigDecimal.ZERO
 
                     RouteLoadItemEntity(
@@ -1079,7 +1178,8 @@ class RouteOperationsRepository(
                         unitCodeSnapshot = line.unidadMedida?.uppercase() ?: unit.apiCode,
                         poundsAvailable = poundsAvail,
                         receivedAt = now,
-                        lotCode = line.lote.orEmpty()
+                        lotCode = line.lote.orEmpty(),
+                        minPriceSnapshot = minPriceSnap
                     )
                 }
                 database.routeDao().insertLoadItems(loadItems)
@@ -1113,13 +1213,36 @@ class RouteOperationsRepository(
         if (request.items.isEmpty()) {
             return Result.failure(IllegalArgumentException("Debe agregar al menos un producto a la factura."))
         }
-        val aggregatedByLoadItem = linkedMapOf<Long, BigDecimal>()
+        data class AggregatedInvoiceLine(
+            val quantity: BigDecimal,
+            val appliedUnitPrice: BigDecimal?,
+            val baseUnitPrice: BigDecimal?,
+            val minUnitPrice: BigDecimal?,
+            val isSpecialPrice: Boolean
+        )
+        val aggregatedByLoadItem = linkedMapOf<Long, AggregatedInvoiceLine>()
         for (line in request.items) {
             if (line.quantity <= BigDecimal.ZERO) {
                 return Result.failure(IllegalArgumentException("Todas las cantidades deben ser mayores a cero."))
             }
-            val current = aggregatedByLoadItem[line.loadItemId] ?: BigDecimal.ZERO
-            aggregatedByLoadItem[line.loadItemId] = current.add(line.quantity)
+            val current = aggregatedByLoadItem[line.loadItemId]
+            aggregatedByLoadItem[line.loadItemId] = if (current == null) {
+                AggregatedInvoiceLine(
+                    quantity = line.quantity,
+                    appliedUnitPrice = line.appliedUnitPrice,
+                    baseUnitPrice = line.baseUnitPrice,
+                    minUnitPrice = line.minUnitPrice,
+                    isSpecialPrice = line.isSpecialPrice
+                )
+            } else {
+                current.copy(
+                    quantity = current.quantity.add(line.quantity),
+                    appliedUnitPrice = line.appliedUnitPrice ?: current.appliedUnitPrice,
+                    baseUnitPrice = line.baseUnitPrice ?: current.baseUnitPrice,
+                    minUnitPrice = line.minUnitPrice ?: current.minUnitPrice,
+                    isSpecialPrice = line.isSpecialPrice || current.isSpecialPrice
+                )
+            }
         }
 
         // Regla fiscal estricta (Sección 9): NO permitir Factura fiscal CAI sin conexión ni numeración improvisada
@@ -1148,10 +1271,10 @@ class RouteOperationsRepository(
             val linesPayload = mutableListOf<InvoiceLineUploadRequest>()
             var preDiscountTotal = BigDecimal.ZERO
             var preNetSubtotal = BigDecimal.ZERO
-            for ((loadItemId, qty) in aggregatedByLoadItem) {
+            for ((loadItemId, agg) in aggregatedByLoadItem) {
                 val loadItem = database.routeDao().getLoadItemById(loadItemId)
                     ?: return Result.failure(IllegalStateException("Artículo no encontrado en la carga del vehículo."))
-                val scaledQty = Formatters.scaleQuantity(qty)
+                val scaledQty = Formatters.scaleQuantity(agg.quantity)
                 if (scaledQty > loadItem.remainingQuantity) {
                     return Result.failure(
                         IllegalStateException(
@@ -1160,14 +1283,45 @@ class RouteOperationsRepository(
                         )
                     )
                 }
-                val isLb = loadItem.unitSnapshot == UnitOfMeasure.LIBRA
-                val grossLine = Formatters.scaleMoney(scaledQty.multiply(loadItem.unitPriceSnapshot))
-                val lineDiscount = if (request.discountPercent > BigDecimal.ZERO) {
-                    Formatters.scaleMoney(
-                        grossLine.multiply(request.discountPercent).divide(BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)
+                val localProd = loadItem.remoteProductId?.let { database.productDao().getByRemoteId(it) }
+                    ?: database.productDao().getByExactCode(loadItem.productCodeSnapshot)
+                    ?: database.productDao().getById(loadItem.productId)
+                val resolvedMinPrice = listOfNotNull(
+                    localProd?.minPrice?.takeIf { it > BigDecimal.ZERO },
+                    loadItem.minPriceSnapshot.takeIf { it > BigDecimal.ZERO },
+                    agg.minUnitPrice?.takeIf { it > BigDecimal.ZERO }
+                ).maxOrNull()?.let { Formatters.scaleMoney(it) } ?: BigDecimal.ZERO.setScale(2)
+
+                val baseUnitPrice = Formatters.scaleMoney(
+                    agg.baseUnitPrice?.takeIf { it > BigDecimal.ZERO } ?: loadItem.unitPriceSnapshot
+                )
+                val appliedUnitPrice = Formatters.scaleMoney(
+                    agg.appliedUnitPrice?.takeIf { it > BigDecimal.ZERO } ?: loadItem.unitPriceSnapshot
+                )
+                if (resolvedMinPrice > BigDecimal.ZERO && appliedUnitPrice < resolvedMinPrice) {
+                    return Result.failure(
+                        IllegalArgumentException(
+                            "El precio mínimo permitido es L ${Formatters.apiDecimal2(resolvedMinPrice)} (${loadItem.productNameSnapshot})."
+                        )
                     )
-                } else BigDecimal.ZERO.setScale(2)
-                val netLine = Formatters.scaleMoney(grossLine.subtract(lineDiscount).coerceAtLeast(BigDecimal.ZERO))
+                }
+
+                val isLb = loadItem.unitSnapshot == UnitOfMeasure.LIBRA
+                val (netLine, lineDiscount) = if (agg.appliedUnitPrice != null) {
+                    val net = Formatters.scaleMoney(scaledQty.multiply(appliedUnitPrice))
+                    val disc = if (baseUnitPrice > appliedUnitPrice) {
+                        Formatters.scaleMoney(scaledQty.multiply(baseUnitPrice.subtract(appliedUnitPrice)))
+                    } else BigDecimal.ZERO.setScale(2)
+                    net to disc
+                } else {
+                    val grossLine = Formatters.scaleMoney(scaledQty.multiply(baseUnitPrice))
+                    val disc = if (request.discountPercent > BigDecimal.ZERO) {
+                        Formatters.scaleMoney(
+                            grossLine.multiply(request.discountPercent).divide(BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)
+                        )
+                    } else BigDecimal.ZERO.setScale(2)
+                    Formatters.scaleMoney(grossLine.subtract(disc).coerceAtLeast(BigDecimal.ZERO)) to disc
+                }
                 preDiscountTotal = preDiscountTotal.add(lineDiscount)
                 preNetSubtotal = preNetSubtotal.add(netLine)
                 linesPayload += InvoiceLineUploadRequest(
@@ -1180,7 +1334,9 @@ class RouteOperationsRepository(
                     unidades = Formatters.apiDecimal3(if (!isLb) scaledQty else BigDecimal.ZERO),
                     libras = Formatters.apiDecimal3(if (isLb) scaledQty else BigDecimal.ZERO),
                     cantidad = Formatters.apiDecimal3(scaledQty),
-                    precioUnitario = Formatters.apiDecimal2(loadItem.unitPriceSnapshot),
+                    precioUnitario = Formatters.apiDecimal2(appliedUnitPrice),
+                    precioBase = Formatters.apiDecimal2(baseUnitPrice),
+                    esPrecioEspecial = agg.isSpecialPrice,
                     descuento = Formatters.apiDecimal2(lineDiscount),
                     importe = Formatters.apiDecimal2(netLine)
                 )
@@ -1245,11 +1401,20 @@ class RouteOperationsRepository(
                     throw IllegalStateException("Solo se puede facturar cuando la carga fue confirmada y la ruta está EN RUTA.")
                 }
 
-                val validatedLines = mutableListOf<Pair<RouteLoadItemEntity, BigDecimal>>()
-                for ((loadItemId, qty) in aggregatedByLoadItem) {
+                data class ValidatedLine(
+                    val loadItem: RouteLoadItemEntity,
+                    val qty: BigDecimal,
+                    val appliedUnitPrice: BigDecimal,
+                    val baseUnitPrice: BigDecimal,
+                    val hasExplicitUnitPrice: Boolean,
+                    val isSpecialPrice: Boolean
+                )
+                val validatedLines = mutableListOf<ValidatedLine>()
+                for ((loadItemId, agg) in aggregatedByLoadItem) {
                     val loadItem = database.routeDao().getLoadItemById(loadItemId)
                         ?: throw IllegalStateException("Uno de los artículos ya no existe en la carga del vehículo.")
 
+                    val qty = agg.quantity
                     if (!loadItem.unitSnapshot.allowsDecimals && qty.stripTrailingZeros().scale() > 0) {
                         throw IllegalArgumentException(
                             "${loadItem.productNameSnapshot} se vende por Unidad y requiere cantidad entera."
@@ -1263,7 +1428,36 @@ class RouteOperationsRepository(
                                 "Disponible: ${Formatters.quantity(loadItem.remainingQuantity, loadItem.unitSnapshot)}."
                         )
                     }
-                    validatedLines += loadItem to scaledQty
+
+                    val localProd = loadItem.remoteProductId?.let { database.productDao().getByRemoteId(it) }
+                        ?: database.productDao().getByExactCode(loadItem.productCodeSnapshot)
+                        ?: database.productDao().getById(loadItem.productId)
+                    val resolvedMinPrice = listOfNotNull(
+                        localProd?.minPrice?.takeIf { it > BigDecimal.ZERO },
+                        loadItem.minPriceSnapshot.takeIf { it > BigDecimal.ZERO },
+                        agg.minUnitPrice?.takeIf { it > BigDecimal.ZERO }
+                    ).maxOrNull()?.let { Formatters.scaleMoney(it) } ?: BigDecimal.ZERO.setScale(2)
+
+                    val baseUnitPrice = Formatters.scaleMoney(
+                        agg.baseUnitPrice?.takeIf { it > BigDecimal.ZERO } ?: loadItem.unitPriceSnapshot
+                    )
+                    val appliedUnitPrice = Formatters.scaleMoney(
+                        agg.appliedUnitPrice?.takeIf { it > BigDecimal.ZERO } ?: loadItem.unitPriceSnapshot
+                    )
+                    if (resolvedMinPrice > BigDecimal.ZERO && appliedUnitPrice < resolvedMinPrice) {
+                        throw IllegalArgumentException(
+                            "El precio mínimo permitido es L ${Formatters.apiDecimal2(resolvedMinPrice)} (${loadItem.productNameSnapshot})."
+                        )
+                    }
+
+                    validatedLines += ValidatedLine(
+                        loadItem = loadItem,
+                        qty = scaledQty,
+                        appliedUnitPrice = appliedUnitPrice,
+                        baseUnitPrice = baseUnitPrice,
+                        hasExplicitUnitPrice = agg.appliedUnitPrice != null,
+                        isSpecialPrice = agg.isSpecialPrice
+                    )
                 }
 
                 val nextSequence = database.invoiceDao().getMaxLocalSequence(route.id) + 1
@@ -1279,20 +1473,39 @@ class RouteOperationsRepository(
                 data class LineDraft(
                     val loadItem: RouteLoadItemEntity,
                     val qty: BigDecimal,
+                    val appliedUnitPrice: BigDecimal,
+                    val baseUnitPrice: BigDecimal,
+                    val isSpecialPrice: Boolean,
                     val lineDiscount: BigDecimal,
                     val lineNetSubtotal: BigDecimal
                 )
-                val itemDrafts = validatedLines.map { (loadItem, qty) ->
-                    val grossLine = Formatters.scaleMoney(qty.multiply(loadItem.unitPriceSnapshot))
-                    val lineDiscount = if (request.discountPercent > BigDecimal.ZERO) {
-                        Formatters.scaleMoney(
-                            grossLine.multiply(request.discountPercent).divide(BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)
-                        )
-                    } else BigDecimal.ZERO.setScale(2)
-                    val lineNet = Formatters.scaleMoney(grossLine.subtract(lineDiscount).coerceAtLeast(BigDecimal.ZERO))
+                val itemDrafts = validatedLines.map { line ->
+                    val (lineNet, lineDiscount) = if (line.hasExplicitUnitPrice) {
+                        val net = Formatters.scaleMoney(line.qty.multiply(line.appliedUnitPrice))
+                        val disc = if (line.baseUnitPrice > line.appliedUnitPrice) {
+                            Formatters.scaleMoney(line.qty.multiply(line.baseUnitPrice.subtract(line.appliedUnitPrice)))
+                        } else BigDecimal.ZERO.setScale(2)
+                        net to disc
+                    } else {
+                        val grossLine = Formatters.scaleMoney(line.qty.multiply(line.baseUnitPrice))
+                        val disc = if (request.discountPercent > BigDecimal.ZERO) {
+                            Formatters.scaleMoney(
+                                grossLine.multiply(request.discountPercent).divide(BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)
+                            )
+                        } else BigDecimal.ZERO.setScale(2)
+                        Formatters.scaleMoney(grossLine.subtract(disc).coerceAtLeast(BigDecimal.ZERO)) to disc
+                    }
                     subtotal = subtotal.add(lineNet)
                     discountTotal = discountTotal.add(lineDiscount)
-                    LineDraft(loadItem, qty, lineDiscount, lineNet)
+                    LineDraft(
+                        loadItem = line.loadItem,
+                        qty = line.qty,
+                        appliedUnitPrice = line.appliedUnitPrice,
+                        baseUnitPrice = line.baseUnitPrice,
+                        isSpecialPrice = line.isSpecialPrice,
+                        lineDiscount = lineDiscount,
+                        lineNetSubtotal = lineNet
+                    )
                 }
                 subtotal = Formatters.scaleMoney(subtotal)
                 discountTotal = Formatters.scaleMoney(discountTotal)
@@ -1363,7 +1576,7 @@ class RouteOperationsRepository(
                         productName = loadItem.productNameSnapshot,
                         unitOfMeasure = loadItem.unitSnapshot,
                         quantity = qty,
-                        unitPrice = loadItem.unitPriceSnapshot,
+                        unitPrice = draft.appliedUnitPrice,
                         lineSubtotal = draft.lineNetSubtotal,
                         lineUuid = UUID.randomUUID().toString(),
                         remoteCargaLineaId = loadItem.remoteCargaLineaId,
@@ -1372,7 +1585,9 @@ class RouteOperationsRepository(
                         unitCode = loadItem.unitCodeSnapshot.ifBlank { loadItem.unitSnapshot.apiCode },
                         units = if (!isLb) qty else BigDecimal.ZERO.setScale(3),
                         pounds = if (isLb) qty else BigDecimal.ZERO.setScale(3),
-                        discount = draft.lineDiscount
+                        discount = draft.lineDiscount,
+                        basePrice = draft.baseUnitPrice,
+                        isSpecialPrice = draft.isSpecialPrice
                     )
                 }
                 database.invoiceDao().insertInvoiceItems(invoiceItems)

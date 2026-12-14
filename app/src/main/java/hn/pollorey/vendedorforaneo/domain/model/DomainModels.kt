@@ -50,7 +50,11 @@ data class LoadItemInput(
 data class InvoiceLineRequest(
     val loadItemId: Long,
     val productId: Long,
-    val quantity: BigDecimal
+    val quantity: BigDecimal,
+    val appliedUnitPrice: BigDecimal? = null,
+    val baseUnitPrice: BigDecimal? = null,
+    val minUnitPrice: BigDecimal? = null,
+    val isSpecialPrice: Boolean = false
 )
 
 data class CreateInvoiceRequest(

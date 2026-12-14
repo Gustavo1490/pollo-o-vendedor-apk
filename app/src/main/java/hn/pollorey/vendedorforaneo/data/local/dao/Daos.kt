@@ -16,6 +16,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceItemEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.LoadRequestEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ManagementTaskEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.PrecioEspecialClienteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrinterConfigEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
@@ -453,4 +454,25 @@ interface SpecialProductRequestDao {
 
     @Update
     suspend fun update(item: SpecialProductRequestEntity)
+}
+
+@Dao
+interface PrecioEspecialClienteDao {
+    @Query("SELECT * FROM precios_especiales_cliente")
+    fun observeAll(): Flow<List<PrecioEspecialClienteEntity>>
+
+    @Query("SELECT * FROM precios_especiales_cliente WHERE cliente_id = :clienteId")
+    fun observeForCustomer(clienteId: Long): Flow<List<PrecioEspecialClienteEntity>>
+
+    @Query("SELECT * FROM precios_especiales_cliente WHERE cliente_id = :clienteId AND producto_id = :productoId LIMIT 1")
+    suspend fun getForCustomerAndProduct(clienteId: Long, productoId: Long): PrecioEspecialClienteEntity?
+
+    @Query("SELECT COUNT(*) FROM precios_especiales_cliente")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<PrecioEspecialClienteEntity>)
+
+    @Query("DELETE FROM precios_especiales_cliente")
+    suspend fun deleteAll()
 }

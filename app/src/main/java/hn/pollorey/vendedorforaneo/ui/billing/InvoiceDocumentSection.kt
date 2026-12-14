@@ -199,10 +199,23 @@ fun InvoiceDocumentSection(
                             Text(line.categoryName, style = MaterialTheme.typography.labelMedium, color = PolloReyColors.InfoBlue)
                         }
                         Text(
-                            "${Formatters.quantity(line.quantity, line.unitOfMeasure)} x ${Formatters.money(line.unitPrice)}",
+                            "${Formatters.quantity(line.quantity, line.unitOfMeasure)} x ${Formatters.money(line.unitPrice)}" +
+                                if (line.isSpecialPrice) " • Precio especial" else "",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PolloReyColors.TextSecondary
                         )
+                        if (line.discount > java.math.BigDecimal.ZERO) {
+                            val orig = if (line.basePrice > java.math.BigDecimal.ZERO) {
+                                Formatters.scaleMoney(line.quantity.multiply(line.basePrice))
+                            } else {
+                                Formatters.scaleMoney(line.lineSubtotal.add(line.discount))
+                            }
+                            Text(
+                                "Normal: ${Formatters.money(orig)} • Ahorro: -${Formatters.money(line.discount)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PolloReyColors.SuccessGreen
+                            )
+                        }
                     }
                     Text(
                         Formatters.money(line.lineSubtotal),

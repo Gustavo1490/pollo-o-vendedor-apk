@@ -13,6 +13,7 @@ import hn.pollorey.vendedorforaneo.data.local.dao.CxcPaymentDao
 import hn.pollorey.vendedorforaneo.data.local.dao.InvoiceDao
 import hn.pollorey.vendedorforaneo.data.local.dao.LoadRequestDao
 import hn.pollorey.vendedorforaneo.data.local.dao.ManagementTaskDao
+import hn.pollorey.vendedorforaneo.data.local.dao.PrecioEspecialClienteDao
 import hn.pollorey.vendedorforaneo.data.local.dao.PrinterConfigDao
 import hn.pollorey.vendedorforaneo.data.local.dao.ProductDao
 import hn.pollorey.vendedorforaneo.data.local.dao.RouteDao
@@ -27,6 +28,7 @@ import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceItemEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.LoadRequestEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ManagementTaskEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.PrecioEspecialClienteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrinterConfigEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.RouteEntity
@@ -51,9 +53,10 @@ import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
         LoadRequestEntity::class,
         ManagementTaskEntity::class,
         CxcPaymentEntity::class,
-        SpecialProductRequestEntity::class
+        SpecialProductRequestEntity::class,
+        PrecioEspecialClienteEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -70,6 +73,7 @@ abstract class PolloReyDatabase : RoomDatabase() {
     abstract fun managementTaskDao(): ManagementTaskDao
     abstract fun cxcPaymentDao(): CxcPaymentDao
     abstract fun specialProductRequestDao(): SpecialProductRequestDao
+    abstract fun specialPriceDao(): PrecioEspecialClienteDao
 
     /**
      * Limpia las tablas operativas al cerrar sesión o cambiar de servidor (Local <-> Producción),
@@ -361,13 +365,44 @@ abstract class PolloReyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN precio_minimo TEXT NOT NULL DEFAULT '0'")
+                db.execSQL("ALTER TABLE route_load_items ADD COLUMN precio_minimo_snapshot TEXT NOT NULL DEFAULT '0'")
+                db.execSQL("ALTER TABLE invoice_items ADD COLUMN precio_base TEXT NOT NULL DEFAULT '0'")
+                db.execSQL("ALTER TABLE invoice_items ADD COLUMN es_precio_especial INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS precios_especiales_cliente (
+                        cliente_id INTEGER NOT NULL,
+                        producto_id INTEGER NOT NULL,
+                        precio_especial TEXT NOT NULL,
+                        actualizado_en TEXT NOT NULL DEFAULT '',
+                        PRIMARY KEY(cliente_id, producto_id)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_precios_especiales_cliente_cliente_id ON precios_especiales_cliente(cliente_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_precios_especiales_cliente_producto_id ON precios_especiales_cliente(producto_id)")
+            }
+        }
+
         fun create(context: Context): PolloReyDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 PolloReyDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
+                )
                 .build()
         }
     }

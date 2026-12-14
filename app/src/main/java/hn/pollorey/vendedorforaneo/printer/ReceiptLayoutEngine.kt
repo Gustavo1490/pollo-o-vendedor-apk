@@ -121,11 +121,16 @@ object ReceiptLayoutEngine {
             val qtyStr = Formatters.quantity(item.quantity, item.unitOfMeasure)
             val unitStr = Formatters.moneyPlain(item.unitPrice)
             val subStr = Formatters.moneyPlain(item.lineSubtotal)
-            lines += TicketLine(padColumns("  $qtyStr x $unitStr", subStr, LINE_CHARS))
+            val specialSuffix = if (item.isSpecialPrice) " (P.Esp)" else ""
+            lines += TicketLine(padColumns("  $qtyStr x $unitStr$specialSuffix", subStr, LINE_CHARS))
             if (item.discount > java.math.BigDecimal.ZERO) {
-                val origLine = Formatters.scaleMoney(item.quantity.multiply(item.unitPrice))
+                val origLine = if (item.basePrice > java.math.BigDecimal.ZERO) {
+                    Formatters.scaleMoney(item.quantity.multiply(item.basePrice))
+                } else {
+                    Formatters.scaleMoney(item.lineSubtotal.add(item.discount))
+                }
                 lines += TicketLine(
-                    padColumns("  Orig: ${Formatters.moneyPlain(origLine)}", "Desc: -${Formatters.moneyPlain(item.discount)}", LINE_CHARS)
+                    padColumns("  Normal: ${Formatters.moneyPlain(origLine)}", "Desc: -${Formatters.moneyPlain(item.discount)}", LINE_CHARS)
                 )
             }
         }
@@ -134,8 +139,8 @@ object ReceiptLayoutEngine {
 
         if (inv.discountTotal > java.math.BigDecimal.ZERO) {
             val origSubtotal = Formatters.scaleMoney(inv.subtotal.add(inv.discountTotal))
-            lines += TicketLine(padColumns("Subtotal original:", Formatters.moneyPlain(origSubtotal), LINE_CHARS))
-            lines += TicketLine(padColumns("Descuento cliente:", "-${Formatters.moneyPlain(inv.discountTotal)}", LINE_CHARS))
+            lines += TicketLine(padColumns("Subtotal normal:", Formatters.moneyPlain(origSubtotal), LINE_CHARS))
+            lines += TicketLine(padColumns("Descuento / Ahorro:", "-${Formatters.moneyPlain(inv.discountTotal)}", LINE_CHARS))
         }
         if (isLegacyCaiDemo) {
             lines += TicketLine(padColumns("Importe Exento:", Formatters.moneyPlain(inv.subtotal), LINE_CHARS))

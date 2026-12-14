@@ -313,6 +313,7 @@ fun PolloReyRootApp(container: AppContainer) {
                     currentRoute = currentRoute,
                     routeRepository = container.routeRepository,
                     customerRepository = container.customerRepository,
+                    catalogRepository = container.catalogRepository,
                     fiscalConfigProvider = container.fiscalConfigProvider,
                     printerManager = container.printerManager,
                     syncManager = container.syncManager,

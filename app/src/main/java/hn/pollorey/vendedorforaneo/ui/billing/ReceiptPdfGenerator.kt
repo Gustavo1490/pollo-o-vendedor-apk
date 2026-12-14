@@ -150,14 +150,19 @@ object ReceiptPdfGenerator {
         for (item in invoiceWithItems.items) {
             canvas.drawText("${item.productCode} - ${item.productName}", leftX, y, regularPaint)
             y += 13f
-            val qtyStr = "${Formatters.quantity(item.quantity, item.unitOfMeasure)} x ${Formatters.money(item.unitPrice)}"
+            val specialSuffix = if (item.isSpecialPrice) " (Precio especial)" else ""
+            val qtyStr = "${Formatters.quantity(item.quantity, item.unitOfMeasure)} x ${Formatters.money(item.unitPrice)}$specialSuffix"
             canvas.drawText(qtyStr, leftX + 8f, y, mutedPaint)
             canvas.drawText(Formatters.money(item.lineSubtotal), rightX, y, rightRegularPaint)
             y += 13f
             if (item.discount > BigDecimal.ZERO) {
-                val orig = Formatters.scaleMoney(item.quantity.multiply(item.unitPrice))
+                val orig = if (item.basePrice > BigDecimal.ZERO) {
+                    Formatters.scaleMoney(item.quantity.multiply(item.basePrice))
+                } else {
+                    Formatters.scaleMoney(item.lineSubtotal.add(item.discount))
+                }
                 canvas.drawText(
-                    "  Orig: ${Formatters.money(orig)}  Desc: -${Formatters.money(item.discount)}",
+                    "  Normal: ${Formatters.money(orig)}  Desc: -${Formatters.money(item.discount)}",
                     leftX + 8f,
                     y,
                     mutedPaint
