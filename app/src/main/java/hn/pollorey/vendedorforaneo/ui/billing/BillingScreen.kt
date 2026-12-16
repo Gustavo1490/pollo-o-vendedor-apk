@@ -139,6 +139,10 @@ fun BillingScreen(
     val isOnline by connectivityMonitor.isOnline.collectAsState()
     val printerState by printerManager.connectionState.collectAsState()
 
+    LaunchedEffect(Unit) {
+        printerManager.autoConnectFavorite()
+    }
+
     if (currentRoute == null || currentRoute.status != RouteStatus.EN_RUTA) {
         Column(
             modifier = Modifier

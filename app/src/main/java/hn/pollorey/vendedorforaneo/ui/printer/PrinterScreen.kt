@@ -67,6 +67,7 @@ fun PrinterScreen(
     val scope = rememberCoroutineScope()
 
     val connectionState by printerManager.connectionState.collectAsState()
+    val favoritePrinter by printerManager.favoritePrinter.collectAsState()
     val devices by printerManager.discoveredDevices.collectAsState()
     val isScanning by printerManager.isScanning.collectAsState()
     val savedConfig by printerConfigRepository.observeConfig().collectAsState(initial = PrinterConfigEntity())
@@ -91,6 +92,7 @@ fun PrinterScreen(
     LaunchedEffect(hasBtPermissions) {
         if (hasBtPermissions) {
             printerManager.refreshBondedDevices()
+            printerManager.autoConnectFavorite()
         }
     }
 
@@ -146,7 +148,14 @@ fun PrinterScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = PolloReyColors.TextSecondary
                 )
-                if (currentConfig.macAddress.isNotBlank()) {
+                val fav = favoritePrinter
+                if (fav != null) {
+                    Text(
+                        text = "Impresora favorita: ${fav.name} (${fav.macAddress})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PolloReyColors.TextSecondary
+                    )
+                } else if (currentConfig.macAddress.isNotBlank()) {
                     Text(
                         text = "Impresora guardada: ${currentConfig.deviceName} (${currentConfig.macAddress})",
                         style = MaterialTheme.typography.bodyMedium,
@@ -224,7 +233,7 @@ fun PrinterScreen(
         item {
             SectionCard(
                 title = "Detectar Impresoras Bluetooth",
-                subtitle = "Vincule primero la Zebra ZQ320 en Ajustes Bluetooth o búsquela directamente aquí."
+                subtitle = "Busque su Zebra ZQ320 y conéctese directamente por Bluetooth SPP sin requerir vínculo previo."
             ) {
                 if (!hasBtPermissions) {
                     PrimaryActionButton(

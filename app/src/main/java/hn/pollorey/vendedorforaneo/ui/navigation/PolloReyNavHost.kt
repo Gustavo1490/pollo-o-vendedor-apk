@@ -68,6 +68,7 @@ import hn.pollorey.vendedorforaneo.ui.dashboard.DashboardScreen
 import hn.pollorey.vendedorforaneo.ui.history.HistoryScreen
 import hn.pollorey.vendedorforaneo.ui.inventory.InventoryScreen
 import hn.pollorey.vendedorforaneo.ui.login.LoginScreen
+import hn.pollorey.vendedorforaneo.ui.printer.PrinterConnectionBottomSheet
 import hn.pollorey.vendedorforaneo.ui.printer.PrinterScreen
 import hn.pollorey.vendedorforaneo.ui.products.ProductsScreen
 import hn.pollorey.vendedorforaneo.ui.routestart.RouteStartScreen
@@ -114,6 +115,7 @@ fun PolloReyRootApp(container: AppContainer) {
     val session by container.sessionRepository.observeSession().collectAsState(initial = null)
     val currentRoute by container.routeRepository.observeLatestRoute().collectAsState(initial = null)
     val printerState by container.printerManager.connectionState.collectAsState()
+    val printerSheetState by container.printerManager.connectionSheetState.collectAsState()
     val isOnline by container.connectivityMonitor.isOnline.collectAsState()
     val isSyncing by container.syncManager.isSyncing.collectAsState()
     val pendingInvoices by container.routeRepository.observePendingInvoicesCount().collectAsState(initial = 0)
@@ -192,6 +194,22 @@ fun PolloReyRootApp(container: AppContainer) {
     val currentDestination = backStackEntry?.destination?.route
     val isTopLevel = currentDestination == Routes.DASHBOARD || currentDestination == null
     var showMoreOptionsSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(loggedInSession.username) {
+        container.printerManager.autoConnectFavorite()
+    }
+
+    PrinterConnectionBottomSheet(
+        state = printerSheetState,
+        onRetry = { name, mac ->
+            scope.launch {
+                container.printerManager.connect(name, mac)
+            }
+        },
+        onDismiss = {
+            container.printerManager.dismissConnectionSheet()
+        }
+    )
 
     Scaffold(
         containerColor = PolloReyColors.SurfaceBackground,

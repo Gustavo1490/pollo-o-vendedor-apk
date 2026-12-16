@@ -2,6 +2,7 @@ package hn.pollorey.vendedorforaneo.printer
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
@@ -11,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.OutputStream
 import java.util.UUID
 
 /**
@@ -52,9 +54,10 @@ class BluetoothSppTransport(
                     return@withLock Result.failure(IllegalStateException("El Bluetooth está apagado. Enciéndalo para conectar la Zebra ZQ320."))
                 }
 
-                if (adapter.isDiscovering) {
-                    runCatching { adapter.cancelDiscovery() }
-                }
+                // Cancelar descubrimiento siempre antes de abrir RFCOMM y liberar cualquier socket previo
+                runCatching { adapter.cancelDiscovery() }
+                closeQuietly()
+                delay(200L)
 
                 val device = adapter.getRemoteDevice(macAddress)
                 val btSocket = openRfcommSocket(device)
@@ -68,36 +71,63 @@ class BluetoothSppTransport(
                 closeQuietly()
                 Result.failure(
                     IllegalStateException(
-                        "No se pudo conectar con la Zebra ZQ320 ($macAddress). Verifique que esté encendida, vinculada y cerca del teléfono.",
+                        "No se pudo conectar con la Zebra ZQ320 ($macAddress). Verifique que esté encendida y cerca del teléfono.",
                         e
                     )
                 )
             } catch (e: Exception) {
                 closeQuietly()
-                Result.failure(IllegalStateException("No se pudo conectar con la impresora Bluetooth. Verifique que esté encendida y vinculada.", e))
+                Result.failure(IllegalStateException("No se pudo conectar con la impresora Bluetooth. Verifique que esté encendida y cerca del teléfono.", e))
             }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun openRfcommSocket(device: android.bluetooth.BluetoothDevice): BluetoothSocket {
-        return try {
-            val secure = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            secure.connect()
-            secure
-        } catch (secureError: IOException) {
-            // Reintento con canal RFCOMM no seguro (común en algunas versiones de firmware Zebra / Android)
+    private fun openRfcommSocket(device: BluetoothDevice): BluetoothSocket {
+        // 1) RFCOMM Insecure (no exige vínculo previo / compatible con ZQ320 "Cercana")
+        var insecureSocket: BluetoothSocket? = null
+        try {
+            insecureSocket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+            insecureSocket.connect()
+            return insecureSocket
+        } catch (insecureError: IOException) {
+            runCatching { insecureSocket?.close() }
+
+            // 2) Fallback a RFCOMM Secure
+            var secureSocket: BluetoothSocket? = null
             try {
-                val insecure = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                insecure.connect()
-                insecure
-            } catch (_: IOException) {
-                throw secureError
+                secureSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                secureSocket.connect()
+                return secureSocket
+            } catch (secureError: IOException) {
+                runCatching { secureSocket?.close() }
+
+                // 3) Fallback por reflexión al canal RFCOMM 1
+                var reflectionSocket: BluetoothSocket? = null
+                try {
+                    val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    reflectionSocket = method.invoke(device, 1) as BluetoothSocket
+                    reflectionSocket.connect()
+                    return reflectionSocket
+                } catch (reflectionError: Exception) {
+                    runCatching { reflectionSocket?.close() }
+                    throw IOException(
+                        "Fallo en conexión SPP (insecure: ${insecureError.message}; secure: ${secureError.message}; rfcomm(1): ${reflectionError.message})",
+                        insecureError
+                    )
+                }
             }
         }
     }
 
-    override suspend fun sendBytes(payload: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun sendBytes(payload: ByteArray): Result<Unit> =
+        sendWithPrefix(prefix = ByteArray(0), payload = payload, pauseAfterPrefixMs = 0L)
+
+    override suspend fun sendWithPrefix(
+        prefix: ByteArray,
+        payload: ByteArray,
+        pauseAfterPrefixMs: Long
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val currentSocket = socket
             if (currentSocket == null || !currentSocket.isConnected) {
@@ -107,14 +137,14 @@ class BluetoothSppTransport(
             }
             try {
                 val out = currentSocket.outputStream
-                // Envío por bloques controlados para estabilidad en Bluetooth portátil
-                var offset = 0
-                val chunkSize = 1024
-                while (offset < payload.size) {
-                    val length = minOf(chunkSize, payload.size - offset)
-                    out.write(payload, offset, length)
-                    offset += length
+                if (prefix.isNotEmpty()) {
+                    out.write(prefix)
+                    out.flush()
+                    if (pauseAfterPrefixMs > 0L) {
+                        delay(pauseAfterPrefixMs)
+                    }
                 }
+                writeInChunks(out, payload)
                 out.flush()
                 delay(250L)
                 Result.success(Unit)
@@ -133,6 +163,16 @@ class BluetoothSppTransport(
                 closeQuietly()
                 Result.failure(IllegalStateException("No se pudo imprimir el comprobante. Puede reintentar o compartir por WhatsApp/PDF.", e))
             }
+        }
+    }
+
+    private fun writeInChunks(out: OutputStream, data: ByteArray) {
+        var offset = 0
+        val chunkSize = 1024
+        while (offset < data.size) {
+            val length = minOf(chunkSize, data.size - offset)
+            out.write(data, offset, length)
+            offset += length
         }
     }
 

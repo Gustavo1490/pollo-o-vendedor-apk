@@ -280,6 +280,18 @@ class DomainAndReceiptTest {
         val totalHeight = headerMatch!!.groupValues[1].toInt()
         val lastTextY = lastTextMatch!!.groupValues[1].toInt()
         assertEquals(lastTextY + 26 + 120, totalHeight)
+
+        // Verificar separación limpia de setvar journal + bloque CPCL para envío en el mismo stream
+        val setvarBytes = ReceiptLayoutEngine.buildCpclJournalSetvarBytes()
+        val docBytes = ReceiptLayoutEngine.buildCpclDocumentBytes(testLines)
+        val setvarStr = String(setvarBytes, Charsets.ISO_8859_1)
+        val docStr = String(docBytes, Charsets.ISO_8859_1)
+        assertEquals("! U1 setvar \"media.type\" \"journal\"\r\n", setvarStr)
+        assertTrue(docStr.startsWith("! 0 200 200 "))
+        assertFalse(docStr.contains("setvar"))
+        assertFalse(docStr.contains("\r\nFORM\r\n"))
+        assertTrue(docStr.endsWith("LEFT\r\nPRINT\r\n"))
+        assertEquals(testCpcl, setvarStr + docStr)
     }
 
     @Test

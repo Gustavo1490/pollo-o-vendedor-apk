@@ -25,6 +25,22 @@ sealed interface PrinterConnectionState {
     data class Error(val message: String) : PrinterConnectionState
 }
 
+data class FavoritePrinter(
+    val name: String,
+    val macAddress: String
+)
+
+sealed interface PrinterConnectionSheetState {
+    data object Hidden : PrinterConnectionSheetState
+    data class Connecting(val deviceName: String, val macAddress: String) : PrinterConnectionSheetState
+    data class Connected(val deviceName: String, val macAddress: String) : PrinterConnectionSheetState
+    data class Error(
+        val deviceName: String,
+        val macAddress: String,
+        val detailMessage: String
+    ) : PrinterConnectionSheetState
+}
+
 /**
  * Contrato de transporte desacoplado para impresoras Zebra ZQ320.
  * Permite usar el driver Bluetooth Classic SPP nativo hoy y cambiar
@@ -36,6 +52,11 @@ interface ZebraPrinterTransport {
     fun connectedAddress(): String?
     suspend fun connect(macAddress: String): Result<Unit>
     suspend fun sendBytes(payload: ByteArray): Result<Unit>
+    suspend fun sendWithPrefix(
+        prefix: ByteArray,
+        payload: ByteArray,
+        pauseAfterPrefixMs: Long = 150L
+    ): Result<Unit> = sendBytes(prefix + payload)
     suspend fun queryStatus(): PrinterDiagnosticStatus
     suspend fun disconnect()
 }

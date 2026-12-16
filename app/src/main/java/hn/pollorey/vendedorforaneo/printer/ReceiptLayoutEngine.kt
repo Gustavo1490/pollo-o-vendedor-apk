@@ -23,6 +23,7 @@ object ReceiptLayoutEngine {
     const val SAFE_MARGIN_X_DOTS = 24
     const val SAFE_CONTENT_WIDTH_DOTS = PRINTABLE_WIDTH_DOTS - (SAFE_MARGIN_X_DOTS * 2)
     const val LINE_CHARS = 44
+    const val CPCL_JOURNAL_SETVAR = "! U1 setvar \"media.type\" \"journal\"\r\n"
 
     data class TicketLine(
         val text: String,
@@ -245,11 +246,14 @@ object ReceiptLayoutEngine {
         }
     }
 
+    fun buildCpclJournalSetvarBytes(): ByteArray =
+        CPCL_JOURNAL_SETVAR.toByteArray(Charset.forName("ISO-8859-1"))
+
     /**
-     * Genera comandos CPCL nativos para Zebra ZQ320 en papel continuo de 80 mm (576 dots imprimibles).
-     * CPCL es interpretado directamente por la ZQ320 sin requerir recalibración de etiquetas.
+     * Genera el bloque CPCL de impresión (sin el comando SGD `setvar` inicial) para enviarlo
+     * en el mismo OutputStream después de `buildCpclJournalSetvarBytes()` + flush + pausa.
      */
-    private fun buildCpclBytes(lines: List<TicketLine>): ByteArray {
+    fun buildCpclDocumentBytes(lines: List<TicketLine>): ByteArray {
         val marginX = SAFE_MARGIN_X_DOTS
         val normalStepY = 26
         val doubleStepY = 44
@@ -300,8 +304,6 @@ object ReceiptLayoutEngine {
 
         val totalHeight = cursorY + bottomFeed
         val fullCommand = buildString {
-            // Configurar modo recibo continuo (journal) para evitar saltos por sensor de etiqueta
-            append("! U1 setvar \"media.type\" \"journal\"\r\n")
             append("! 0 200 200 $totalHeight 1\r\n")
             append("PW $PRINTABLE_WIDTH_DOTS\r\n")
             append("TONE 0\r\n")
@@ -314,6 +316,13 @@ object ReceiptLayoutEngine {
 
         return fullCommand.toByteArray(Charset.forName("ISO-8859-1"))
     }
+
+    /**
+     * Genera comandos CPCL nativos completos para Zebra ZQ320 en papel continuo de 80 mm (576 dots imprimibles).
+     * CPCL es interpretado directamente por la ZQ320 sin requerir recalibración de etiquetas.
+     */
+    private fun buildCpclBytes(lines: List<TicketLine>): ByteArray =
+        buildCpclJournalSetvarBytes() + buildCpclDocumentBytes(lines)
 
     /**
      * Genera comandos ZPL con ^CI28 (UTF-8) para impresoras Zebra ZQ320 configuradas en modo ZPL.

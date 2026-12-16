@@ -21,6 +21,8 @@ import hn.pollorey.vendedorforaneo.domain.model.PrinterLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object BluetoothPermissionHelper {
     fun requiredPermissions(): Array<String> {
@@ -51,6 +53,8 @@ class ZebraPrinterManager(
 ) {
     private val sppTransport: ZebraPrinterTransport = BluetoothSppTransport(context)
     private val linkOsTransport: ZebraPrinterTransport = LinkOsSdkTransport()
+    private val connectionMutex = Mutex()
+    private val favoriteStore = FavoritePrinterStore(context)
 
     val isLinkOsSdkInstalled: Boolean
         get() = LinkOsSdkTransport.isSdkAvailable()
@@ -60,6 +64,14 @@ class ZebraPrinterManager(
 
     private val _connectionState = MutableStateFlow<PrinterConnectionState>(PrinterConnectionState.Disconnected)
     val connectionState: StateFlow<PrinterConnectionState> = _connectionState.asStateFlow()
+
+    val favoritePrinter: StateFlow<FavoritePrinter?> = favoriteStore.favoritePrinter
+
+    private val _connectionSheetState = MutableStateFlow<PrinterConnectionSheetState>(PrinterConnectionSheetState.Hidden)
+    val connectionSheetState: StateFlow<PrinterConnectionSheetState> = _connectionSheetState.asStateFlow()
+
+    private var lastAutoConnectAttemptAtMs: Long = 0L
+    private var lastAutoConnectMac: String? = null
 
     private val _discoveredDevices = MutableStateFlow<List<BluetoothPrinterDevice>>(emptyList())
     val discoveredDevices: StateFlow<List<BluetoothPrinterDevice>> = _discoveredDevices.asStateFlow()
@@ -77,6 +89,12 @@ class ZebraPrinterManager(
     fun isBluetoothSupported(): Boolean = bluetoothAdapter() != null
 
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter()?.isEnabled == true
+
+    fun isConnected(): Boolean = activeTransport.isConnected()
+
+    fun dismissConnectionSheet() {
+        _connectionSheetState.value = PrinterConnectionSheetState.Hidden
+    }
 
     @SuppressLint("MissingPermission")
     fun refreshBondedDevices(): Result<List<BluetoothPrinterDevice>> {
@@ -167,41 +185,137 @@ class ZebraPrinterManager(
         _isScanning.value = false
     }
 
-    suspend fun connect(deviceName: String, macAddress: String): Result<Unit> {
+    suspend fun connect(deviceName: String, macAddress: String): Result<Unit> =
+        connectionMutex.withLock {
+            connectLocked(deviceName = deviceName, macAddress = macAddress, forceReconnect = false)
+        }
+
+    /**
+     * Intenta reconectar automáticamente una sola vez a la impresora favorita guardada
+     * si el Bluetooth está activo y con permisos concedidos. Protegido por [connectionMutex].
+     */
+    suspend fun autoConnectFavorite(): Result<Unit> {
+        if (!BluetoothPermissionHelper.hasAllPermissions(context) || !isBluetoothEnabled()) {
+            return Result.failure(IllegalStateException("Bluetooth apagado o sin permisos para reconexión automática."))
+        }
+        if (connectionMutex.isLocked) {
+            return Result.success(Unit)
+        }
+        return connectionMutex.withLock {
+            val fav = favoriteStore.getFavorite() ?: run {
+                val cfg = configRepository.getConfig()
+                if (cfg.macAddress.isNotBlank()) {
+                    val migrated = FavoritePrinter(
+                        name = cfg.deviceName.ifBlank { "Zebra ZQ320" },
+                        macAddress = cfg.macAddress
+                    )
+                    favoriteStore.save(migrated.name, migrated.macAddress)
+                    migrated
+                } else {
+                    null
+                }
+            } ?: return@withLock Result.failure(IllegalStateException("No hay impresora favorita guardada."))
+
+            if (activeTransport.isConnected() &&
+                activeTransport.connectedAddress().equals(fav.macAddress, ignoreCase = true)
+            ) {
+                _connectionState.value = PrinterConnectionState.Connected(
+                    deviceName = fav.name,
+                    macAddress = fav.macAddress,
+                    driverName = activeTransport.driverName
+                )
+                return@withLock Result.success(Unit)
+            }
+
+            val now = System.currentTimeMillis()
+            if (lastAutoConnectMac.equals(fav.macAddress, ignoreCase = true) &&
+                (now - lastAutoConnectAttemptAtMs) < AUTO_CONNECT_DEBOUNCE_MS
+            ) {
+                return@withLock Result.success(Unit)
+            }
+            lastAutoConnectMac = fav.macAddress
+            lastAutoConnectAttemptAtMs = now
+
+            connectLocked(deviceName = fav.name, macAddress = fav.macAddress, forceReconnect = false)
+        }
+    }
+
+    private suspend fun connectLocked(
+        deviceName: String,
+        macAddress: String,
+        forceReconnect: Boolean
+    ): Result<Unit> {
+        val resolvedName = deviceName.ifBlank { "Zebra ZQ320" }
         if (!BluetoothPermissionHelper.hasAllPermissions(context)) {
             val msg = "Permisos de Bluetooth no concedidos."
             _connectionState.value = PrinterConnectionState.Error(msg)
+            _connectionSheetState.value = PrinterConnectionSheetState.Error(
+                deviceName = resolvedName,
+                macAddress = macAddress,
+                detailMessage = msg
+            )
             return Result.failure(IllegalStateException(msg))
         }
+        if (!isBluetoothEnabled()) {
+            val msg = "El Bluetooth está apagado. Enciéndalo para conectar la Zebra ZQ320."
+            _connectionState.value = PrinterConnectionState.Error(msg)
+            _connectionSheetState.value = PrinterConnectionSheetState.Error(
+                deviceName = resolvedName,
+                macAddress = macAddress,
+                detailMessage = msg
+            )
+            return Result.failure(IllegalStateException(msg))
+        }
+
         stopDiscovery()
-        _connectionState.value = PrinterConnectionState.Connecting(deviceName.ifBlank { macAddress })
+        _connectionState.value = PrinterConnectionState.Connecting(resolvedName)
+        _connectionSheetState.value = PrinterConnectionSheetState.Connecting(
+            deviceName = resolvedName,
+            macAddress = macAddress
+        )
+
+        if (forceReconnect) {
+            activeTransport.disconnect()
+        }
 
         val result = activeTransport.connect(macAddress)
         if (result.isSuccess) {
+            favoriteStore.save(resolvedName, macAddress)
             val currentCfg = configRepository.getConfig()
             configRepository.saveConfig(
                 currentCfg.copy(
-                    deviceName = deviceName.ifBlank { "Zebra ZQ320" },
+                    deviceName = resolvedName,
                     macAddress = macAddress,
                     lastConnectedAt = System.currentTimeMillis()
                 )
             )
             _connectionState.value = PrinterConnectionState.Connected(
-                deviceName = deviceName.ifBlank { "Zebra ZQ320" },
+                deviceName = resolvedName,
                 macAddress = macAddress,
                 driverName = activeTransport.driverName
             )
+            _connectionSheetState.value = PrinterConnectionSheetState.Connected(
+                deviceName = resolvedName,
+                macAddress = macAddress
+            )
         } else {
-            _connectionState.value = PrinterConnectionState.Error(
-                result.exceptionOrNull()?.message ?: "Error al conectar con la impresora."
+            val errMsg = result.exceptionOrNull()?.message ?: "Error al conectar con la impresora."
+            _connectionState.value = PrinterConnectionState.Error(errMsg)
+            _connectionSheetState.value = PrinterConnectionSheetState.Error(
+                deviceName = resolvedName,
+                macAddress = macAddress,
+                detailMessage = errMsg
             )
         }
         return result
     }
 
     suspend fun disconnect() {
-        activeTransport.disconnect()
-        _connectionState.value = PrinterConnectionState.Disconnected
+        connectionMutex.withLock {
+            activeTransport.disconnect()
+            _connectionState.value = PrinterConnectionState.Disconnected
+            _connectionSheetState.value = PrinterConnectionSheetState.Hidden
+        }
     }
 
     suspend fun setPrinterLanguage(language: PrinterLanguage) {
@@ -212,18 +326,17 @@ class ZebraPrinterManager(
     suspend fun printTestPage(sellerName: String, vehicleId: String): Result<Unit> {
         val cfg = configRepository.getConfig()
         return try {
-            val ensureConnected = ensurePrinterConnected(cfg)
-            if (ensureConnected.isFailure) return ensureConnected
-
-            _connectionState.value = PrinterConnectionState.Printing("Imprimiendo página de prueba...")
             val lines = ReceiptLayoutEngine.buildTestPageLines(
                 sellerName = sellerName,
                 vehicleId = vehicleId,
                 driverName = activeTransport.driverName,
                 language = cfg.language
             )
-            val bytes = ReceiptLayoutEngine.buildPrinterPayload(lines, cfg.language)
-            val result = activeTransport.sendBytes(bytes)
+            val result = sendLinesWithAutoReconnect(
+                cfg = cfg,
+                lines = lines,
+                printingMessage = "Imprimiendo página de prueba..."
+            )
             restoreStateAfterPrint(cfg, result)
             result
         } catch (se: SecurityException) {
@@ -246,24 +359,21 @@ class ZebraPrinterManager(
     ): Result<Unit> {
         val cfg = configRepository.getConfig()
         return try {
-            val ensureConnected = ensurePrinterConnected(cfg)
-            if (ensureConnected.isFailure) {
-                routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = false)
-                return ensureConnected
-            }
-
-            _connectionState.value = PrinterConnectionState.Printing(
-                if (isReprint) "Reimprimiendo ${invoiceWithItems.invoice.documentNumber}..."
-                else "Imprimiendo ${invoiceWithItems.invoice.documentNumber}..."
-            )
-
             val lines = ReceiptLayoutEngine.buildInvoiceLines(
                 invoiceWithItems = invoiceWithItems,
                 fiscalConfig = fiscalConfigProvider.getConfig(),
                 isReprint = isReprint
             )
-            val payload = ReceiptLayoutEngine.buildPrinterPayload(lines, cfg.language)
-            val sendResult = activeTransport.sendBytes(payload)
+            val printingMsg = if (isReprint) {
+                "Reimprimiendo ${invoiceWithItems.invoice.documentNumber}..."
+            } else {
+                "Imprimiendo ${invoiceWithItems.invoice.documentNumber}..."
+            }
+            val sendResult = sendLinesWithAutoReconnect(
+                cfg = cfg,
+                lines = lines,
+                printingMessage = printingMsg
+            )
 
             routeRepository.recordPrintAttempt(
                 invoiceId = invoiceWithItems.invoice.id,
@@ -281,6 +391,59 @@ class ZebraPrinterManager(
             val fail = Result.failure<Unit>(IllegalStateException("No se pudo imprimir el comprobante. Puede reintentar o compartir por WhatsApp/PDF.", t))
             restoreStateAfterPrint(cfg, fail)
             fail
+        }
+    }
+
+    private suspend fun sendLinesWithAutoReconnect(
+        cfg: PrinterConfigEntity,
+        lines: List<ReceiptLayoutEngine.TicketLine>,
+        printingMessage: String
+    ): Result<Unit> {
+        val fav = favoriteStore.getFavorite()
+        val targetMac = cfg.macAddress.ifBlank { fav?.macAddress.orEmpty() }
+        val targetName = cfg.deviceName.ifBlank { fav?.name ?: "Zebra ZQ320" }
+        if (targetMac.isBlank()) {
+            val msg = "No hay ninguna impresora Zebra ZQ320 seleccionada. Configure la impresora en el módulo Impresora."
+            _connectionState.value = PrinterConnectionState.Error(msg)
+            return Result.failure(IllegalStateException(msg))
+        }
+
+        if (!activeTransport.isConnected() ||
+            !activeTransport.connectedAddress().equals(targetMac, ignoreCase = true)
+        ) {
+            val conn = connectionMutex.withLock {
+                connectLocked(deviceName = targetName, macAddress = targetMac, forceReconnect = false)
+            }
+            if (conn.isFailure) return conn
+        }
+
+        _connectionState.value = PrinterConnectionState.Printing(printingMessage)
+        val firstAttempt = dispatchPayload(lines, cfg.language)
+        if (firstAttempt.isSuccess) return firstAttempt
+
+        // Si el socket se desconectó (ej. impresora en reposo), reconectar automáticamente y reintentar una vez
+        val reconnect = connectionMutex.withLock {
+            connectLocked(deviceName = targetName, macAddress = targetMac, forceReconnect = true)
+        }
+        if (reconnect.isFailure) return firstAttempt
+
+        _connectionState.value = PrinterConnectionState.Printing(printingMessage)
+        return dispatchPayload(lines, cfg.language)
+    }
+
+    private suspend fun dispatchPayload(
+        lines: List<ReceiptLayoutEngine.TicketLine>,
+        language: PrinterLanguage
+    ): Result<Unit> {
+        return when (language) {
+            PrinterLanguage.CPCL -> activeTransport.sendWithPrefix(
+                prefix = ReceiptLayoutEngine.buildCpclJournalSetvarBytes(),
+                payload = ReceiptLayoutEngine.buildCpclDocumentBytes(lines),
+                pauseAfterPrefixMs = 150L
+            )
+            PrinterLanguage.ZPL -> activeTransport.sendBytes(
+                ReceiptLayoutEngine.buildPrinterPayload(lines, PrinterLanguage.ZPL)
+            )
         }
     }
 
@@ -329,7 +492,14 @@ class ZebraPrinterManager(
                 isReprint = isReprint
             )
             val escPosBytes = ReceiptLayoutEngine.renderEscPos(lines)
-            val sendRes = sppTransport.sendBytes(escPosBytes)
+            var sendRes = sppTransport.sendBytes(escPosBytes)
+            if (sendRes.isFailure) {
+                sppTransport.disconnect()
+                val reconn = sppTransport.connect(targetMac)
+                if (reconn.isSuccess) {
+                    sendRes = sppTransport.sendBytes(escPosBytes)
+                }
+            }
             routeRepository.recordPrintAttempt(invoiceWithItems.invoice.id, success = sendRes.isSuccess)
             sendRes.map { "Comprobante enviado a impresora térmica Bluetooth ($targetMac)." }
         } catch (se: SecurityException) {
@@ -341,21 +511,14 @@ class ZebraPrinterManager(
         }
     }
 
-    private suspend fun ensurePrinterConnected(cfg: PrinterConfigEntity): Result<Unit> {
-        if (activeTransport.isConnected()) return Result.success(Unit)
-        if (cfg.macAddress.isBlank()) {
-            val msg = "No hay ninguna impresora Zebra ZQ320 seleccionada. Configure la impresora en el módulo Impresora."
-            _connectionState.value = PrinterConnectionState.Error(msg)
-            return Result.failure(IllegalStateException(msg))
-        }
-        return connect(cfg.deviceName.ifBlank { "Zebra ZQ320" }, cfg.macAddress)
-    }
-
     private fun restoreStateAfterPrint(cfg: PrinterConfigEntity, result: Result<Unit>) {
+        val fav = favoriteStore.getFavorite()
+        val devName = cfg.deviceName.ifBlank { fav?.name ?: "Zebra ZQ320" }
+        val devMac = cfg.macAddress.ifBlank { fav?.macAddress.orEmpty() }
         if (result.isSuccess && activeTransport.isConnected()) {
             _connectionState.value = PrinterConnectionState.Connected(
-                deviceName = cfg.deviceName.ifBlank { "Zebra ZQ320" },
-                macAddress = cfg.macAddress,
+                deviceName = devName,
+                macAddress = devMac,
                 driverName = activeTransport.driverName
             )
         } else {
@@ -394,5 +557,9 @@ class ZebraPrinterManager(
                 .thenByDescending { it.isBonded }
                 .thenBy { it.name.lowercase() }
         )
+    }
+
+    companion object {
+        private const val AUTO_CONNECT_DEBOUNCE_MS = 3_000L
     }
 }

@@ -1,6 +1,7 @@
 package hn.pollorey.vendedorforaneo.printer
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -66,7 +67,14 @@ class LinkOsSdkTransport : ZebraPrinterTransport {
         }
     }
 
-    override suspend fun sendBytes(payload: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun sendBytes(payload: ByteArray): Result<Unit> =
+        sendWithPrefix(prefix = ByteArray(0), payload = payload, pauseAfterPrefixMs = 0L)
+
+    override suspend fun sendWithPrefix(
+        prefix: ByteArray,
+        payload: ByteArray,
+        pauseAfterPrefixMs: Long
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val conn = sdkConnection
             if (conn == null || !isConnected()) {
@@ -75,7 +83,14 @@ class LinkOsSdkTransport : ZebraPrinterTransport {
                 )
             }
             try {
-                conn.javaClass.getMethod("write", ByteArray::class.java).invoke(conn, payload)
+                val writeMethod = conn.javaClass.getMethod("write", ByteArray::class.java)
+                if (prefix.isNotEmpty()) {
+                    writeMethod.invoke(conn, prefix)
+                    if (pauseAfterPrefixMs > 0L) {
+                        delay(pauseAfterPrefixMs)
+                    }
+                }
+                writeMethod.invoke(conn, payload)
                 Result.success(Unit)
             } catch (se: SecurityException) {
                 closeQuietly()
@@ -84,7 +99,7 @@ class LinkOsSdkTransport : ZebraPrinterTransport {
                 closeQuietly()
                 val causeMsg = (e.cause?.message ?: e.message).orEmpty().lowercase()
                 val friendly = when {
-                    causeMsg.contains("paper out") -> "La impresora Zebra no tiene papel."
+                    causeMsg.contains("paper out") -> "La impresora Zebra está sin papel."
                     causeMsg.contains("head open") -> "La tapa de la impresora Zebra está abierta."
                     causeMsg.contains("broken pipe") || causeMsg.contains("connection") ->
                         "Se perdió la conexión con la impresora Zebra. Verifique y reintente."
