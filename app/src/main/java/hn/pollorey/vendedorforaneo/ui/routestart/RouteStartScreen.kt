@@ -90,7 +90,7 @@ fun RouteStartScreen(
     val isTransferSynced = currentRoute.syncStatus == SyncStatus.SYNCED
     val routeLabel = if (currentRoute.authorizedRoute.isNotBlank()) {
         CustomerRoute.fromCode(currentRoute.authorizedRoute).displayName
-    } else "Autorizada por Django"
+    } else "Autorizada por Gerencia"
     val modalityLabel = WorkModality.fromCode(currentRoute.workModality).displayName
 
     LazyColumn(
@@ -109,7 +109,7 @@ fun RouteStartScreen(
                         Text("Vendedor: ${currentRoute.sellerName}", style = MaterialTheme.typography.titleMedium)
                         Text("Vehículo: ${currentRoute.vehicleId}", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Carga Django #${currentRoute.remoteTransferId} • ${Formatters.formatIsoDate(currentRoute.workDate)}",
+                            "Carga #${currentRoute.remoteTransferId} • ${Formatters.formatIsoDate(currentRoute.workDate)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PolloReyColors.InfoBlue,
                             fontWeight = FontWeight.SemiBold
@@ -123,7 +123,7 @@ fun RouteStartScreen(
                 Spacer(Modifier.height(10.dp))
 
                 Text(
-                    text = "Ruta autorizada (solo modificable en Django): $routeLabel",
+                    text = "Ruta autorizada: $routeLabel",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = PolloReyColors.CrimsonDark
@@ -226,7 +226,7 @@ fun RouteStartScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (!isOnline) {
                             NoticeBanner(
-                                text = "Conéctate a Wi-Fi/Internet para confirmar recepción en Django e iniciar la ruta.",
+                                text = "Conéctate a Wi-Fi/Internet para confirmar recepción e iniciar la ruta.",
                                 isWarning = true
                             )
                         }
@@ -254,13 +254,13 @@ fun RouteStartScreen(
                 }
                 RouteStatus.REGRESO_PENDIENTE_SYNC -> {
                     NoticeBanner(
-                        text = "Regreso pendiente de sincronización con Django. No se permiten nuevas facturas en esta jornada.",
+                        text = "Regreso pendiente de sincronización. No se permiten nuevas facturas en esta jornada.",
                         isWarning = true
                     )
                 }
                 RouteStatus.REGRESO_PENDIENTE_CHEQUEO -> {
                     NoticeBanner(
-                        text = "Regreso recibido por Django. Pendiente de chequeo físico de bodega para cerrar la jornada.",
+                        text = "Regreso recibido. Pendiente de chequeo físico de bodega para cerrar la jornada.",
                         isWarning = true
                     )
                 }
@@ -280,7 +280,7 @@ fun RouteStartScreen(
     if (showStartConfirm) {
         ConfirmDialog(
             title = "Confirmar recepción e iniciar ruta",
-            message = "Confirmas haber recibido las cantidades cargadas por Bodega para la ruta $routeLabel. Se registrará fecha y hora en Django. ¿Iniciar ruta ahora?",
+            message = "Confirmas haber recibido las cantidades cargadas por Bodega para la ruta $routeLabel. ¿Iniciar ruta ahora?",
             confirmText = "Iniciar ruta",
             onDismiss = { showStartConfirm = false },
             onConfirm = {
@@ -293,7 +293,7 @@ fun RouteStartScreen(
                     if (res.isSuccess) {
                         onGoToBilling()
                     } else {
-                        errorMessage = res.exceptionOrNull()?.message ?: "No se pudo confirmar la carga en Django."
+                        errorMessage = res.exceptionOrNull()?.message ?: "No se pudo confirmar la carga."
                     }
                 }
             }

@@ -112,7 +112,9 @@ data class CustomerEntity(
     val creditLimit: BigDecimal = BigDecimal.ZERO,
     val discountPercent: BigDecimal = BigDecimal.ZERO,
     val isCashOnly: Boolean = true,
-    @ColumnInfo(name = "credito_autorizado") val creditoAutorizado: Boolean = false
+    @ColumnInfo(name = "credito_autorizado") val creditoAutorizado: Boolean = false,
+    @ColumnInfo(name = "is_favorito") val isFavorito: Boolean = false,
+    @ColumnInfo(name = "favorito_sync_pending") val favoritoSyncPending: Boolean = false
 )
 
 @Entity(tableName = "routes")
@@ -402,4 +404,41 @@ data class SpecialProductRequestEntity(
     val syncError: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "listas_zona",
+    indices = [
+        Index(value = ["remote_id"]),
+        Index(value = ["mobile_uuid"], unique = true)
+    ]
+)
+data class ListaZonaEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "remote_id") val remoteId: Long? = null,
+    @ColumnInfo(name = "mobile_uuid") val mobileUuid: String,
+    @ColumnInfo(name = "nombre") val nombre: String,
+    @ColumnInfo(name = "zona_codigo") val zonaCodigo: String = "",
+    @ColumnInfo(name = "descripcion") val descripcion: String = "",
+    @ColumnInfo(name = "orden") val orden: Int = 0,
+    @ColumnInfo(name = "activa") val activa: Boolean = true,
+    @ColumnInfo(name = "sync_status") val syncStatus: SyncStatus = SyncStatus.PENDING,
+    @ColumnInfo(name = "sync_error") val syncError: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "lista_zona_clientes",
+    primaryKeys = ["lista_id", "cliente_id"],
+    indices = [
+        Index(value = ["lista_id"]),
+        Index(value = ["cliente_id"])
+    ]
+)
+data class ListaZonaClienteCrossRef(
+    @ColumnInfo(name = "lista_id") val listaId: Long,
+    @ColumnInfo(name = "cliente_id") val clienteId: Long,
+    @ColumnInfo(name = "orden") val orden: Int = 0,
+    @ColumnInfo(name = "agregado_en") val agregadoEn: Long = System.currentTimeMillis()
 )

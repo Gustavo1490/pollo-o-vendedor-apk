@@ -3,6 +3,7 @@ package hn.pollorey.vendedorforaneo.data.local.dao
 import androidx.room.Dao
 import androidx.room.Embedded
 import androidx.room.Insert
+import androidx.room.Junction
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Relation
@@ -14,6 +15,8 @@ import hn.pollorey.vendedorforaneo.data.local.entity.CxcPaymentEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InventoryMovementEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceItemEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.ListaZonaClienteCrossRef
+import hn.pollorey.vendedorforaneo.data.local.entity.ListaZonaEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.LoadRequestEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ManagementTaskEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrecioEspecialClienteEntity
@@ -37,6 +40,25 @@ data class InvoiceWithItems(
         entityColumn = "invoiceId"
     )
     val items: List<InvoiceItemEntity>
+)
+
+data class ListaZonaWithClientes(
+    @Embedded val lista: ListaZonaEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "id",
+        associateBy = Junction(
+            value = ListaZonaClienteCrossRef::class,
+            parentColumn = "lista_id",
+            entityColumn = "cliente_id"
+        )
+    )
+    val clientes: List<CustomerEntity>
+)
+
+data class CustomerPurchaseTotal(
+    val customerId: Long,
+    val totalAmount: Double
 )
 
 @Dao
@@ -168,6 +190,25 @@ interface CustomerDao {
 
     @Query("UPDATE customers SET cxcBalance = :newBalance WHERE id = :customerId")
     suspend fun updateCxcBalance(customerId: Long, newBalance: BigDecimal)
+
+    @Query("UPDATE customers SET is_favorito = :isFavorito, favorito_sync_pending = :syncPending WHERE id = :customerId")
+    suspend fun updateFavorito(customerId: Long, isFavorito: Boolean, syncPending: Boolean)
+
+    @Query("SELECT * FROM customers WHERE favorito_sync_pending = 1")
+    suspend fun getPendingFavoritoSync(): List<CustomerEntity>
+
+    @Query("SELECT COUNT(*) FROM customers WHERE favorito_sync_pending = 1")
+    fun observePendingFavoritoCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT customerId AS customerId, COALESCE(SUM(CAST(total AS REAL)), 0.0) AS totalAmount
+        FROM invoices
+        WHERE customerId IS NOT NULL
+        GROUP BY customerId
+        """
+    )
+    fun observeCustomerPurchaseTotals(): Flow<List<CustomerPurchaseTotal>>
 }
 
 @Dao
@@ -475,4 +516,59 @@ interface PrecioEspecialClienteDao {
 
     @Query("DELETE FROM precios_especiales_cliente")
     suspend fun deleteAll()
+}
+
+@Dao
+interface ListaZonaDao {
+    @Query("SELECT * FROM listas_zona WHERE activa = 1 ORDER BY orden ASC, nombre ASC")
+    fun observeActiveLists(): Flow<List<ListaZonaEntity>>
+
+    @Transaction
+    @Query("SELECT * FROM listas_zona WHERE activa = 1 ORDER BY orden ASC, nombre ASC")
+    fun observeActiveListsWithClientes(): Flow<List<ListaZonaWithClientes>>
+
+    @Query("SELECT * FROM lista_zona_clientes")
+    fun observeAllCrossRefs(): Flow<List<ListaZonaClienteCrossRef>>
+
+    @Query("SELECT * FROM listas_zona WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ListaZonaEntity?
+
+    @Query("SELECT * FROM listas_zona WHERE remote_id = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: Long): ListaZonaEntity?
+
+    @Query("SELECT * FROM listas_zona WHERE mobile_uuid = :mobileUuid LIMIT 1")
+    suspend fun getByMobileUuid(mobileUuid: String): ListaZonaEntity?
+
+    @Query("SELECT * FROM listas_zona WHERE sync_status IN ('PENDING', 'ERROR') ORDER BY updated_at ASC")
+    suspend fun getPendingSync(): List<ListaZonaEntity>
+
+    @Query("SELECT COUNT(*) FROM listas_zona WHERE sync_status IN ('PENDING', 'ERROR', 'CONFLICT')")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT cliente_id FROM lista_zona_clientes WHERE lista_id = :listaId ORDER BY orden ASC, agregado_en ASC")
+    suspend fun getCustomerIdsForList(listaId: Long): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertList(list: ListaZonaEntity): Long
+
+    @Update
+    suspend fun updateList(list: ListaZonaEntity)
+
+    @Query("DELETE FROM listas_zona WHERE id = :id")
+    suspend fun deleteListById(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCrossRef(crossRef: ListaZonaClienteCrossRef)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCrossRefs(crossRefs: List<ListaZonaClienteCrossRef>)
+
+    @Query("DELETE FROM lista_zona_clientes WHERE lista_id = :listaId AND cliente_id = :clienteId")
+    suspend fun deleteCrossRef(listaId: Long, clienteId: Long)
+
+    @Query("DELETE FROM lista_zona_clientes WHERE lista_id = :listaId")
+    suspend fun deleteAllCrossRefsForList(listaId: Long)
+
+    @Query("DELETE FROM lista_zona_clientes WHERE cliente_id = :clienteId")
+    suspend fun deleteAllCrossRefsForCustomer(clienteId: Long)
 }

@@ -164,7 +164,7 @@ fun SettlementScreen(
                             color = PolloReyColors.TextSecondary
                         )
                         Text(
-                            "Carga Django #${currentRoute.remoteTransferId ?: "—"} • $modalityLabel",
+                            "Carga #${currentRoute.remoteTransferId ?: "—"} • $modalityLabel",
                             style = MaterialTheme.typography.labelMedium,
                             color = PolloReyColors.InfoBlue
                         )
@@ -208,7 +208,7 @@ fun SettlementScreen(
                     text = buildString {
                         append("REGRESO PENDIENTE DE SINCRONIZACIÓN: su declaración fue guardada localmente ")
                         append("(UUID: ${currentRoute.finishUuid.take(8)}…). ")
-                        append("Django aún NO ha recibido el regreso. ")
+                        append("El servidor aún NO ha recibido el regreso. ")
                         if (pendingInvoices > 0) {
                             append("Primero se enviarán $pendingInvoices factura(s) pendiente(s) y luego el regreso. ")
                         }
@@ -267,9 +267,9 @@ fun SettlementScreen(
                             isRefreshingStatus = false
                             settlement = routeRepository.calculateSettlement(currentRoute.id)
                             feedback = if (res.isSuccess) {
-                                "Estado actualizado desde Django." to false
+                                "Estado actualizado desde el servidor." to false
                             } else {
-                                (res.exceptionOrNull()?.message ?: "No se pudo consultar Django.") to true
+                                (res.exceptionOrNull()?.message ?: "No se pudo consultar el estado.") to true
                             }
                         }
                     }
@@ -583,7 +583,7 @@ fun SettlementScreen(
                 }
                 RouteStatus.REGRESO_PENDIENTE_SYNC -> {
                     NoticeBanner(
-                        text = "Facturación bloqueada. La sincronización automática enviará el regreso en cuanto recupere conexión con Django.",
+                        text = "Facturación bloqueada. La sincronización automática enviará el regreso en cuanto recupere conexión.",
                         isWarning = true
                     )
                 }
@@ -619,7 +619,7 @@ fun SettlementScreen(
         ConfirmDialog(
             title = "Finalizar ruta y declarar regreso",
             message = buildString {
-                append("Se bloqueará inmediatamente la facturación para esta jornada y se enviará su declaración de inventario restante a Django para chequeo físico de Bodega. ")
+                append("Se bloqueará inmediatamente la facturación para esta jornada y se enviará su declaración de inventario restante para chequeo físico de Bodega. ")
                 if (!isOnline) {
                     append("Actualmente está SIN CONEXIÓN: se guardará como \"Regreso pendiente de sincronización\" y se enviará automáticamente al reconectar. ")
                 }
@@ -679,7 +679,7 @@ fun SettlementScreen(
                             val syncRes = syncManager.syncPendingOperations(includeCatalogRefresh = false)
                             settlement = routeRepository.calculateSettlement(currentRoute.id)
                             feedback = if (syncRes.isSuccess) {
-                                (syncRes.getOrNull()?.message ?: "Regreso enviado a Django. Pendiente de chequeo de bodega.") to false
+                                (syncRes.getOrNull()?.message ?: "Regreso enviado. Pendiente de chequeo de bodega.") to false
                             } else {
                                 (syncRes.exceptionOrNull()?.message ?: "Regreso guardado localmente; pendiente de sincronización.") to true
                             }

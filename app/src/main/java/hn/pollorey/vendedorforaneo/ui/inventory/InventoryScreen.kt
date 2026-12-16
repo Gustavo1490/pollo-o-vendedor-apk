@@ -62,7 +62,7 @@ fun InventoryScreen(
             EmptyStateCard(
                 icon = Icons.Default.Inventory2,
                 title = "Sin inventario en el vehículo",
-                message = "Solicite y confirme una transferencia desde Bodega Central en Django para cargar el inventario del vehículo."
+                message = "Solicite y confirme una transferencia desde Bodega Central para cargar el inventario del vehículo."
             )
         }
         return
@@ -86,7 +86,7 @@ fun InventoryScreen(
     ) {
         item {
             NoticeBanner(
-                text = "Inventario local del vehículo (${currentRoute.vehicleId}) • Carga Django #${currentRoute.remoteTransferId ?: "—"} • Recibida: ${Formatters.formatDateTime(currentRoute.loadConfirmedAt)}."
+                text = "Inventario local del vehículo (${currentRoute.vehicleId}) • Carga #${currentRoute.remoteTransferId ?: "—"} • Recibida: ${Formatters.formatDateTime(currentRoute.loadConfirmedAt)}."
             )
         }
 

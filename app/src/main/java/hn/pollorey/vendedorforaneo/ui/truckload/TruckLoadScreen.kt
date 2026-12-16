@@ -306,7 +306,7 @@ fun TruckLoadScreen(
                         icon = Icons.Default.LocalShipping,
                         title = if (searchQuery.isBlank()) "Sin productos disponibles en bodega" else "Sin resultados en bodega",
                         message = if (searchQuery.isBlank()) {
-                            "Conéctate a Django y presiona el botón de actualizar para consultar los productos disponibles en Bodega."
+                            "Conéctate a internet y presiona el botón de actualizar para consultar los productos disponibles en Bodega."
                         } else {
                             "No se encontraron productos con existencia en bodega para \"$searchQuery\"."
                         },

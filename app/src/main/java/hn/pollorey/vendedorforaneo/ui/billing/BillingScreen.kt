@@ -90,6 +90,8 @@ import hn.pollorey.vendedorforaneo.data.sync.SyncManager
 import hn.pollorey.vendedorforaneo.data.sync.SyncWorkScheduler
 import hn.pollorey.vendedorforaneo.domain.fiscal.FiscalDocumentConfigProvider
 import hn.pollorey.vendedorforaneo.domain.model.CreateInvoiceRequest
+import hn.pollorey.vendedorforaneo.domain.model.CustomerChipFilter
+import hn.pollorey.vendedorforaneo.domain.model.CustomerOrganization
 import hn.pollorey.vendedorforaneo.domain.model.CustomerZone
 import hn.pollorey.vendedorforaneo.domain.model.DocumentType
 import hn.pollorey.vendedorforaneo.domain.model.HonduranBanks
@@ -100,7 +102,10 @@ import hn.pollorey.vendedorforaneo.domain.model.SyncStatus
 import hn.pollorey.vendedorforaneo.domain.model.UnitOfMeasure
 import hn.pollorey.vendedorforaneo.printer.PrinterConnectionState
 import hn.pollorey.vendedorforaneo.printer.ZebraPrinterManager
+import hn.pollorey.vendedorforaneo.ui.customers.CustomerFilterChipsRow
 import hn.pollorey.vendedorforaneo.ui.customers.CustomerRegisterDialog
+import hn.pollorey.vendedorforaneo.ui.customers.FavoriteStarButton
+import hn.pollorey.vendedorforaneo.ui.customers.MisZonasListasDialog
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -150,7 +155,7 @@ fun BillingScreen(
                     RouteStatus.CARGA_APROBADA -> "Su carga fue aprobada por Gerencia y está en preparación en Bodega."
                     RouteStatus.CHEQUEO_SALIDA_PENDIENTE -> "Bodega aún debe completar el chequeo físico de salida antes de iniciar la ruta."
                     RouteStatus.CARGA_CONFIRMADA -> "La carga está lista para salir. Confirme la recepción e inicie la ruta para habilitar la facturación."
-                    RouteStatus.REGRESO_PENDIENTE_SYNC -> "Ya declaró la finalización de esta ruta. La facturación quedó bloqueada mientras se sincroniza el regreso con Django."
+                    RouteStatus.REGRESO_PENDIENTE_SYNC -> "Ya declaró la finalización de esta ruta. La facturación quedó bloqueada mientras se sincroniza el regreso."
                     RouteStatus.REGRESO_PENDIENTE_CHEQUEO -> "La ruta está en regreso pendiente de chequeo físico de Bodega. No se permiten más facturas en esta jornada."
                     RouteStatus.FINALIZADA -> "La jornada actual ya fue cerrada por Bodega."
                     RouteStatus.EN_RUTA -> ""
@@ -169,6 +174,8 @@ fun BillingScreen(
         loadItems.filter { it.remainingQuantity > BigDecimal.ZERO }
     }
     val customers by customerRepository.observeAll().collectAsState(initial = emptyList())
+    val zoneLists by customerRepository.observeZoneListsWithClientes().collectAsState(initial = emptyList())
+    val purchaseTotals by customerRepository.observeCustomerPurchaseTotals().collectAsState(initial = emptyMap())
     val catalogProducts by catalogRepository.observeAllProducts().collectAsState(initial = emptyList())
     val specialPrices by catalogRepository.observeAllSpecialPrices().collectAsState(initial = emptyList())
 
@@ -179,11 +186,12 @@ fun BillingScreen(
 
     // Paso 1: Cliente y Tipo de Documento
     var customerSearch by remember { mutableStateOf("") }
-    var selectedZone by remember { mutableStateOf<String?>(null) }
+    var selectedCustomerFilter by remember { mutableStateOf<CustomerChipFilter>(CustomerChipFilter.All) }
     var isCounterSale by remember { mutableStateOf(true) }
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var llevaCai by remember { mutableStateOf(false) }
     var showQuickCustomerDialog by remember { mutableStateOf(false) }
+    var showManageListsDialog by remember { mutableStateOf(false) }
 
     // Paso 2: Productos del Camión + Precio Especial / Descuento Manual + ISV
     val cartQuantities = remember { mutableStateMapOf<Long, BigDecimal>() }
@@ -276,7 +284,7 @@ fun BillingScreen(
         isCounterSale = true
         selectedCustomer = null
         customerSearch = ""
-        selectedZone = null
+        selectedCustomerFilter = CustomerChipFilter.All
         llevaCai = false
         taxRatePercent = 0
         paymentMethod = PaymentMethod.EFECTIVO
@@ -318,17 +326,24 @@ fun BillingScreen(
                         .distinct()
                         .sorted()
                 }
-                val filteredCustomers = remember(customers, customerSearch, selectedZone) {
-                    val q = customerSearch.trim().lowercase()
-                    customers.filter { c ->
-                        val matchesZone = selectedZone == null || c.zone.trim().equals(selectedZone, ignoreCase = true)
-                        val matchesQuery = q.isEmpty() ||
-                            c.name.lowercase().contains(q) ||
-                            c.remoteCode.lowercase().contains(q) ||
-                            c.identityOrRtn.lowercase().contains(q) ||
-                            c.phone.lowercase().contains(q)
-                        matchesZone && matchesQuery
-                    }
+                val listCustomerIdsByListId = remember(zoneLists) {
+                    zoneLists.associate { it.lista.id to it.clientes.map { c -> c.id }.toSet() }
+                }
+                val favoritesCount = remember(customers) { customers.count { it.isFavorito } }
+                val filteredCustomers = remember(
+                    customers,
+                    customerSearch,
+                    selectedCustomerFilter,
+                    listCustomerIdsByListId,
+                    purchaseTotals
+                ) {
+                    CustomerOrganization.filterAndSort(
+                        customers = customers,
+                        query = customerSearch,
+                        filter = selectedCustomerFilter,
+                        listCustomerIdsByListId = listCustomerIdsByListId,
+                        purchaseTotalsByCustomerId = purchaseTotals
+                    )
                 }
 
                 LazyColumn(
@@ -394,27 +409,14 @@ fun BillingScreen(
 
                             Spacer(Modifier.height(8.dp))
 
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item {
-                                    FilterChip(
-                                        selected = selectedZone == null,
-                                        onClick = { selectedZone = null },
-                                        label = { Text("Todas") }
-                                    )
-                                }
-                                items(availableZones, key = { it }) { zone ->
-                                    FilterChip(
-                                        selected = selectedZone.equals(zone, ignoreCase = true),
-                                        onClick = {
-                                            selectedZone = if (selectedZone.equals(zone, ignoreCase = true)) null else zone
-                                        },
-                                        label = { Text(CustomerZone.displayLabel(zone)) }
-                                    )
-                                }
-                            }
+                            CustomerFilterChipsRow(
+                                selectedFilter = selectedCustomerFilter,
+                                onSelectFilter = { selectedCustomerFilter = it },
+                                favoritesCount = favoritesCount,
+                                zoneLists = zoneLists,
+                                availableZones = availableZones,
+                                onOpenManageLists = { showManageListsDialog = true }
+                            )
                         }
                     }
 
@@ -447,7 +449,7 @@ fun BillingScreen(
                                 if (!isOnline) {
                                     Spacer(Modifier.height(4.dp))
                                     NoticeBanner(
-                                        text = "Sin conexión: la Factura Fiscal (CAI) requiere internet para asignar correlativo en Django. Use Comprobante Interno offline.",
+                                        text = "Sin conexión: la Factura Fiscal (CAI) requiere internet para asignar correlativo. Use Comprobante Interno offline.",
                                         isError = true
                                     )
                                 }
@@ -511,6 +513,20 @@ fun BillingScreen(
                                             color = PolloReyColors.TextSecondary
                                         )
                                     }
+                                    FavoriteStarButton(
+                                        isFavorite = customer.isFavorito,
+                                        onClick = {
+                                            scope.launch {
+                                                val res = customerRepository.toggleFavorite(customer)
+                                                res.onSuccess { (updated, _) ->
+                                                    if (updated.favoritoSyncPending) {
+                                                        SyncWorkScheduler.enqueueImmediateSync(context)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    )
                                 }
                                 if (customer.identityOrRtn.isNotBlank() || customer.phone.isNotBlank()) {
                                     Text(
@@ -1144,8 +1160,8 @@ fun BillingScreen(
                         val inv = doc.invoice
                         item {
                             val syncBannerText = when (inv.syncStatus) {
-                                SyncStatus.SYNCED -> "Venta registrada y sincronizada con Django (${inv.remoteInvoiceCode})."
-                                SyncStatus.SYNCING -> "Venta guardada localmente. Sincronizando con Django..."
+                                SyncStatus.SYNCED -> "Venta registrada y sincronizada (${inv.remoteInvoiceCode})."
+                                SyncStatus.SYNCING -> "Venta guardada localmente. Sincronizando..."
                                 SyncStatus.CONFLICT -> "Venta guardada con conflicto en servidor. Revise Historial."
                                 SyncStatus.ERROR -> "Venta guardada localmente. Error al sincronizar."
                                 else -> "Venta guardada localmente (se sincronizará automáticamente al recuperar conexión)."
@@ -1414,6 +1430,57 @@ fun BillingScreen(
                     } else {
                         errorMessage = res.exceptionOrNull()?.message
                         showQuickCustomerDialog = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (showManageListsDialog) {
+        MisZonasListasDialog(
+            zoneLists = zoneLists,
+            allCustomers = customers,
+            onDismiss = { showManageListsDialog = false },
+            onCreateList = { nombre, zonaCodigo, desc, initialIds ->
+                scope.launch {
+                    val res = customerRepository.createZoneList(nombre, zonaCodigo, desc, initialIds)
+                    res.onSuccess { (saved, _) ->
+                        if (saved.syncStatus != SyncStatus.SYNCED) {
+                            SyncWorkScheduler.enqueueImmediateSync(context)
+                        }
+                    }.onFailure { err ->
+                        errorMessage = err.message
+                    }
+                }
+            },
+            onUpdateList = { list, nombre, zonaCodigo, desc ->
+                scope.launch {
+                    val res = customerRepository.updateZoneList(list, nombre, zonaCodigo, desc)
+                    res.onSuccess { (saved, _) ->
+                        if (saved.syncStatus != SyncStatus.SYNCED) {
+                            SyncWorkScheduler.enqueueImmediateSync(context)
+                        }
+                    }.onFailure { err ->
+                        errorMessage = err.message
+                    }
+                }
+            },
+            onReplaceListCustomers = { listaId, customerIds ->
+                scope.launch {
+                    customerRepository.replaceCustomersInZoneList(listaId, customerIds).onSuccess {
+                        SyncWorkScheduler.enqueueImmediateSync(context)
+                    }
+                }
+            },
+            onDeleteList = { list ->
+                scope.launch {
+                    customerRepository.deleteZoneList(list).onSuccess {
+                        if (selectedCustomerFilter is CustomerChipFilter.ZoneList &&
+                            (selectedCustomerFilter as CustomerChipFilter.ZoneList).listId == list.id
+                        ) {
+                            selectedCustomerFilter = CustomerChipFilter.All
+                        }
+                        SyncWorkScheduler.enqueueImmediateSync(context)
                     }
                 }
             }

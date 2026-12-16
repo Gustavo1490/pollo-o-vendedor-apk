@@ -236,8 +236,8 @@ fun LoginScreen(
                 }
             }
 
-            // Estado de conexión con servidor central Django
-            SectionCard(title = "Conexión con Sistema Central Django") {
+            // Estado de conexión con servidor central
+            SectionCard(title = "Conexión con Sistema Central") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
@@ -272,10 +272,10 @@ fun LoginScreen(
                 }
             }
 
-            // Formulario de inicio de sesión Django
+            // Formulario de inicio de sesión
             SectionCard(
                 title = "Acceso del Vendedor",
-                subtitle = "Ingrese sus credenciales del sistema central Django. La primera autenticación requiere conexión."
+                subtitle = "Ingrese sus credenciales del sistema. La primera autenticación requiere conexión."
             ) {
                 OutlinedTextField(
                     value = username,
@@ -283,7 +283,7 @@ fun LoginScreen(
                         username = it
                         errorMessage = null
                     },
-                    label = { Text("Usuario Django") },
+                    label = { Text("Usuario") },
                     leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(

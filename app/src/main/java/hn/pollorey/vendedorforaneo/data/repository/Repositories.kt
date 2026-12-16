@@ -7,12 +7,15 @@ import hn.pollorey.vendedorforaneo.core.session.SecureSessionStore
 import hn.pollorey.vendedorforaneo.core.utils.Formatters
 import hn.pollorey.vendedorforaneo.data.local.PolloReyDatabase
 import hn.pollorey.vendedorforaneo.data.local.dao.InvoiceWithItems
+import hn.pollorey.vendedorforaneo.data.local.dao.ListaZonaWithClientes
 import hn.pollorey.vendedorforaneo.data.local.entity.CategoryEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.CustomerEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.CxcPaymentEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InventoryMovementEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceItemEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.ListaZonaClienteCrossRef
+import hn.pollorey.vendedorforaneo.data.local.entity.ListaZonaEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrecioEspecialClienteEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrinterConfigEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ProductEntity
@@ -26,6 +29,9 @@ import hn.pollorey.vendedorforaneo.data.remote.dto.CashCountDeclarationDto
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerCreateRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerCreateResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerDto
+import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerFavoriteToggleRequest
+import hn.pollorey.vendedorforaneo.data.remote.dto.ListaZonaDto
+import hn.pollorey.vendedorforaneo.data.remote.dto.ListaZonaUpsertRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentUploadRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.FinishRouteRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.GeneralProductDto
@@ -57,6 +63,8 @@ import hn.pollorey.vendedorforaneo.domain.model.TransferRequestItem
 import hn.pollorey.vendedorforaneo.domain.model.UnitOfMeasure
 import hn.pollorey.vendedorforaneo.domain.model.WarehouseStockItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import java.math.BigDecimal
 import java.util.Locale
 import java.util.UUID
@@ -435,6 +443,19 @@ class CatalogRepository(
                 specialPricesCount = specialEntities.size
             }
 
+            // 5. Listas personalizadas por zona (respaldo silencioso si el backend aún no expone el endpoint)
+            runCatching {
+                val listsResp = apiService.getZoneLists()
+                if (listsResp.isSuccessful) {
+                    val remoteLists = listsResp.body()?.results.orEmpty()
+                    database.withTransaction {
+                        for (dto in remoteLists) {
+                            upsertZoneListFromDto(dto)
+                        }
+                    }
+                }
+            }
+
             val specialSuffix = if (specialPricesCount > 0) ", $specialPricesCount precios esp." else ""
             Result.success(
                 "Catálogo actualizado: $productsCount prod., $categoriesCount cat., $customersCount clientes$specialSuffix."
@@ -504,7 +525,8 @@ class CatalogRepository(
                     creditLimit = parsedCreditLimit,
                     discountPercent = parsedDiscount,
                     isCashOnly = dto.soloContado,
-                    creditoAutorizado = isCreditAuthorized
+                    creditoAutorizado = isCreditAuthorized,
+                    isFavorito = if (existing.favoritoSyncPending) existing.isFavorito else (dto.isFavorito ?: existing.isFavorito)
                 )
             )
         } else {
@@ -526,9 +548,72 @@ class CatalogRepository(
                     creditLimit = parsedCreditLimit,
                     discountPercent = parsedDiscount,
                     isCashOnly = dto.soloContado,
-                    creditoAutorizado = isCreditAuthorized
+                    creditoAutorizado = isCreditAuthorized,
+                    isFavorito = dto.isFavorito ?: false,
+                    favoritoSyncPending = false
                 )
             )
+        }
+    }
+
+    private suspend fun upsertZoneListFromDto(dto: ListaZonaDto) {
+        val byRemote = dto.id?.let { database.listaZonaDao().getByRemoteId(it) }
+        val byUuid = if (byRemote == null && !dto.mobileUuid.isNullOrBlank()) {
+            database.listaZonaDao().getByMobileUuid(dto.mobileUuid)
+        } else null
+        val existing = byRemote ?: byUuid
+
+        // Nunca sobrescribir una lista editada localmente pendiente de sincronizar
+        if (existing != null && existing.syncStatus == SyncStatus.PENDING) {
+            return
+        }
+
+        val listId = if (existing != null) {
+            val updated = existing.copy(
+                remoteId = dto.id ?: existing.remoteId,
+                mobileUuid = dto.mobileUuid?.ifBlank { existing.mobileUuid } ?: existing.mobileUuid,
+                nombre = dto.nombre,
+                zonaCodigo = dto.zonaCodigo.orEmpty(),
+                descripcion = dto.descripcion.orEmpty(),
+                orden = dto.orden ?: existing.orden,
+                activa = dto.activa ?: true,
+                syncStatus = SyncStatus.SYNCED,
+                syncError = "",
+                updatedAt = System.currentTimeMillis()
+            )
+            database.listaZonaDao().updateList(updated)
+            updated.id
+        } else {
+            database.listaZonaDao().insertList(
+                ListaZonaEntity(
+                    remoteId = dto.id,
+                    mobileUuid = dto.mobileUuid?.ifBlank { null } ?: UUID.randomUUID().toString(),
+                    nombre = dto.nombre,
+                    zonaCodigo = dto.zonaCodigo.orEmpty(),
+                    descripcion = dto.descripcion.orEmpty(),
+                    orden = dto.orden ?: 0,
+                    activa = dto.activa ?: true,
+                    syncStatus = SyncStatus.SYNCED,
+                    syncError = ""
+                )
+            )
+        }
+
+        val resolvedCustomerIds = mutableListOf<Long>()
+        dto.clienteIds.orEmpty().forEach { remoteCustId ->
+            database.customerDao().getByRemoteId(remoteCustId)?.let { resolvedCustomerIds.add(it.id) }
+        }
+        dto.clienteUuids.orEmpty().forEach { custUuid ->
+            if (custUuid.isNotBlank()) {
+                database.customerDao().getByMobileUuid(custUuid)?.let { resolvedCustomerIds.add(it.id) }
+            }
+        }
+        database.listaZonaDao().deleteAllCrossRefsForList(listId)
+        val crossRefs = resolvedCustomerIds.distinct().mapIndexed { index, localCustId ->
+            ListaZonaClienteCrossRef(listaId = listId, clienteId = localCustId, orden = index)
+        }
+        if (crossRefs.isNotEmpty()) {
+            database.listaZonaDao().insertCrossRefs(crossRefs)
         }
     }
 
@@ -731,7 +816,257 @@ class CustomerRepository(
 ) {
     fun observeAll(): Flow<List<CustomerEntity>> = database.customerDao().observeAll()
 
-    fun observePendingCount(): Flow<Int> = database.customerDao().observePendingCount()
+    fun observeZoneListsWithClientes(): Flow<List<ListaZonaWithClientes>> =
+        database.listaZonaDao().observeActiveListsWithClientes()
+
+    fun observeCustomerPurchaseTotals(): Flow<Map<Long, Double>> =
+        database.customerDao().observeCustomerPurchaseTotals().map { rows ->
+            rows.associate { it.customerId to it.totalAmount }
+        }
+
+    fun observePendingCount(): Flow<Int> = combine(
+        database.customerDao().observePendingCount(),
+        database.customerDao().observePendingFavoritoCount(),
+        database.listaZonaDao().observePendingCount()
+    ) { c, f, l -> c + f + l }
+
+    suspend fun toggleFavorite(customer: CustomerEntity): Result<Pair<CustomerEntity, String>> {
+        val newFav = !customer.isFavorito
+        database.customerDao().updateFavorito(
+            customerId = customer.id,
+            isFavorito = newFav,
+            syncPending = true
+        )
+        val updated = customer.copy(isFavorito = newFav, favoritoSyncPending = true)
+
+        if (!connectivityMonitor.refreshNow() || sessionStore.getAccessToken().isNullOrBlank()) {
+            return Result.success(
+                updated to if (newFav) {
+                    "Marcado como favorito (offline, se sincronizará al reconectar)."
+                } else {
+                    "Quitado de favoritos (offline, se sincronizará al reconectar)."
+                }
+            )
+        }
+
+        return syncSingleFavorite(updated)
+    }
+
+    suspend fun syncSingleFavorite(customer: CustomerEntity): Result<Pair<CustomerEntity, String>> {
+        if (customer.remoteId == null && customer.mobileUuid.isBlank()) {
+            return Result.success(customer to "Favorito guardado localmente (cliente aún pendiente de ID remoto).")
+        }
+        return try {
+            val resp = apiService.toggleCustomerFavorite(
+                CustomerFavoriteToggleRequest(
+                    clienteId = customer.remoteId,
+                    mobileUuid = customer.mobileUuid.takeIf { it.isNotBlank() },
+                    isFavorito = customer.isFavorito
+                )
+            )
+            if (resp.isSuccessful || resp.code() == 404 || resp.code() == 501) {
+                // Si el backend aún no expone el endpoint (404/501), mantenemos el estado local sin bloquear al vendedor.
+                if (resp.isSuccessful) {
+                    database.customerDao().updateFavorito(customer.id, customer.isFavorito, syncPending = false)
+                    Result.success(
+                        customer.copy(favoritoSyncPending = false) to if (customer.isFavorito) {
+                            "Cliente marcado como favorito."
+                        } else {
+                            "Cliente quitado de favoritos."
+                        }
+                    )
+                } else {
+                    Result.success(customer to "Favorito guardado localmente (pendiente de endpoint en servidor).")
+                }
+            } else {
+                Result.success(customer to "Favorito guardado localmente; se reintentará sincronizar.")
+            }
+        } catch (_: Throwable) {
+            Result.success(customer to "Favorito guardado localmente; se sincronizará al recuperar señal.")
+        }
+    }
+
+    suspend fun createZoneList(
+        nombre: String,
+        zonaCodigo: String = "",
+        descripcion: String = "",
+        initialCustomerIds: List<Long> = emptyList()
+    ): Result<Pair<ListaZonaEntity, String>> {
+        val cleanName = nombre.trim()
+        if (cleanName.isEmpty()) {
+            return Result.failure(IllegalArgumentException("El nombre de la lista es obligatorio."))
+        }
+        val now = System.currentTimeMillis()
+        val list = ListaZonaEntity(
+            mobileUuid = UUID.randomUUID().toString(),
+            nombre = cleanName,
+            zonaCodigo = zonaCodigo.trim(),
+            descripcion = descripcion.trim(),
+            activa = true,
+            syncStatus = SyncStatus.PENDING,
+            createdAt = now,
+            updatedAt = now
+        )
+        val localId = database.withTransaction {
+            val id = database.listaZonaDao().insertList(list)
+            if (initialCustomerIds.isNotEmpty()) {
+                val refs = initialCustomerIds.distinct().mapIndexed { idx, custId ->
+                    ListaZonaClienteCrossRef(listaId = id, clienteId = custId, orden = idx, agregadoEn = now)
+                }
+                database.listaZonaDao().insertCrossRefs(refs)
+            }
+            id
+        }
+        val saved = list.copy(id = localId)
+        if (!connectivityMonitor.refreshNow() || sessionStore.getAccessToken().isNullOrBlank()) {
+            return Result.success(saved to "Lista \"$cleanName\" guardada localmente (se sincronizará al reconectar).")
+        }
+        return syncSingleZoneList(saved)
+    }
+
+    suspend fun updateZoneList(
+        list: ListaZonaEntity,
+        nombre: String,
+        zonaCodigo: String = list.zonaCodigo,
+        descripcion: String = list.descripcion
+    ): Result<Pair<ListaZonaEntity, String>> {
+        val cleanName = nombre.trim()
+        if (cleanName.isEmpty()) {
+            return Result.failure(IllegalArgumentException("El nombre de la lista es obligatorio."))
+        }
+        val updated = list.copy(
+            nombre = cleanName,
+            zonaCodigo = zonaCodigo.trim(),
+            descripcion = descripcion.trim(),
+            syncStatus = SyncStatus.PENDING,
+            syncError = "",
+            updatedAt = System.currentTimeMillis()
+        )
+        database.listaZonaDao().updateList(updated)
+        if (!connectivityMonitor.refreshNow() || sessionStore.getAccessToken().isNullOrBlank()) {
+            return Result.success(updated to "Lista \"$cleanName\" actualizada localmente.")
+        }
+        return syncSingleZoneList(updated)
+    }
+
+    suspend fun replaceCustomersInZoneList(listaId: Long, customerIds: List<Long>): Result<String> {
+        val list = database.listaZonaDao().getById(listaId)
+            ?: return Result.failure(IllegalStateException("Lista no encontrada."))
+        val now = System.currentTimeMillis()
+        val updated = list.copy(
+            syncStatus = SyncStatus.PENDING,
+            syncError = "",
+            updatedAt = now
+        )
+        database.withTransaction {
+            database.listaZonaDao().deleteAllCrossRefsForList(listaId)
+            val refs = customerIds.distinct().mapIndexed { idx, custId ->
+                ListaZonaClienteCrossRef(listaId = listaId, clienteId = custId, orden = idx, agregadoEn = now)
+            }
+            if (refs.isNotEmpty()) {
+                database.listaZonaDao().insertCrossRefs(refs)
+            }
+            database.listaZonaDao().updateList(updated)
+        }
+        if (!connectivityMonitor.refreshNow() || sessionStore.getAccessToken().isNullOrBlank()) {
+            return Result.success("Clientes de \"${list.nombre}\" actualizados localmente.")
+        }
+        return syncSingleZoneList(updated).map { it.second }
+    }
+
+    suspend fun setCustomerInZoneList(listaId: Long, customerId: Long, include: Boolean): Result<String> {
+        val list = database.listaZonaDao().getById(listaId)
+            ?: return Result.failure(IllegalStateException("Lista no encontrada."))
+        val now = System.currentTimeMillis()
+        val updated = list.copy(
+            syncStatus = SyncStatus.PENDING,
+            syncError = "",
+            updatedAt = now
+        )
+        database.withTransaction {
+            if (include) {
+                database.listaZonaDao().insertCrossRef(
+                    ListaZonaClienteCrossRef(listaId = listaId, clienteId = customerId, agregadoEn = now)
+                )
+            } else {
+                database.listaZonaDao().deleteCrossRef(listaId, customerId)
+            }
+            database.listaZonaDao().updateList(updated)
+        }
+        if (!connectivityMonitor.refreshNow() || sessionStore.getAccessToken().isNullOrBlank()) {
+            return Result.success("Lista \"${list.nombre}\" actualizada localmente.")
+        }
+        return syncSingleZoneList(updated).map { it.second }
+    }
+
+    suspend fun deleteZoneList(list: ListaZonaEntity): Result<String> {
+        if (list.remoteId == null) {
+            database.withTransaction {
+                database.listaZonaDao().deleteAllCrossRefsForList(list.id)
+                database.listaZonaDao().deleteListById(list.id)
+            }
+            return Result.success("Lista \"${list.nombre}\" eliminada.")
+        }
+        val deactivated = list.copy(
+            activa = false,
+            syncStatus = SyncStatus.PENDING,
+            updatedAt = System.currentTimeMillis()
+        )
+        database.listaZonaDao().updateList(deactivated)
+        if (!connectivityMonitor.refreshNow() || sessionStore.getAccessToken().isNullOrBlank()) {
+            return Result.success("Lista \"${list.nombre}\" eliminada localmente (se sincronizará al reconectar).")
+        }
+        return syncSingleZoneList(deactivated).map { "Lista \"${list.nombre}\" eliminada." }
+    }
+
+    suspend fun syncSingleZoneList(list: ListaZonaEntity): Result<Pair<ListaZonaEntity, String>> {
+        val localCustomerIds = database.listaZonaDao().getCustomerIdsForList(list.id)
+        val remoteIds = mutableListOf<Long>()
+        val uuids = mutableListOf<String>()
+        for (cid in localCustomerIds) {
+            val cust = database.customerDao().getById(cid) ?: continue
+            cust.remoteId?.let { remoteIds.add(it) }
+            if (cust.mobileUuid.isNotBlank()) uuids.add(cust.mobileUuid)
+        }
+        return try {
+            val resp = apiService.upsertZoneList(
+                ListaZonaUpsertRequest(
+                    mobileUuid = list.mobileUuid,
+                    nombre = list.nombre,
+                    zonaCodigo = list.zonaCodigo,
+                    descripcion = list.descripcion,
+                    orden = list.orden,
+                    activa = list.activa,
+                    clienteIds = remoteIds,
+                    clienteUuids = uuids
+                )
+            )
+            if (resp.isSuccessful) {
+                val remote = resp.body()?.lista
+                val synced = list.copy(
+                    remoteId = remote?.id ?: list.remoteId,
+                    syncStatus = SyncStatus.SYNCED,
+                    syncError = "",
+                    updatedAt = System.currentTimeMillis()
+                )
+                database.listaZonaDao().updateList(synced)
+                Result.success(synced to "Lista \"${list.nombre}\" sincronizada.")
+            } else if (resp.code() == 404 || resp.code() == 501) {
+                Result.success(list to "Lista \"${list.nombre}\" guardada localmente.")
+            } else {
+                val errBody = runCatching { resp.errorBody()?.string() }.getOrNull()
+                val msg = ApiErrorParser.parseHttpError(resp.code(), errBody)
+                val errored = list.copy(syncStatus = SyncStatus.ERROR, syncError = msg)
+                database.listaZonaDao().updateList(errored)
+                Result.success(errored to "Lista guardada localmente: $msg")
+            }
+        } catch (t: Throwable) {
+            val msg = ApiErrorParser.parseThrowable(t, sessionStore.getApiBaseUrl())
+            val pending = list.copy(syncStatus = SyncStatus.PENDING, syncError = msg)
+            database.listaZonaDao().updateList(pending)
+            Result.success(pending to "Lista guardada localmente (pendiente de sincronización).")
+        }
+    }
 
     /**
      * Registra un cliente nuevo cumpliendo las reglas del backend Django:

@@ -91,6 +91,16 @@ class SyncManager(
                     }
                 }
 
+                // PASO 1B: Favoritos y listas por zona editadas offline
+                val pendingFavs = database.customerDao().getPendingFavoritoSync()
+                for (favCust in pendingFavs) {
+                    customerRepository.syncSingleFavorite(favCust)
+                }
+                val pendingLists = database.listaZonaDao().getPendingSync()
+                for (zoneList in pendingLists) {
+                    customerRepository.syncSingleZoneList(zoneList)
+                }
+
                 // PASO 2: Encargos de gerencia actualizados offline
                 val (tasksSynced, _, tasksErrors) = workflowRepository.syncPendingTaskUpdates()
 

@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,8 +51,11 @@ import hn.pollorey.vendedorforaneo.core.ui.components.EmptyStateCard
 import hn.pollorey.vendedorforaneo.core.ui.components.NoticeBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.SectionCard
 import hn.pollorey.vendedorforaneo.core.ui.components.SyncStatusBadge
+import hn.pollorey.vendedorforaneo.data.local.entity.CustomerEntity
 import hn.pollorey.vendedorforaneo.data.repository.CustomerRepository
 import hn.pollorey.vendedorforaneo.data.sync.SyncWorkScheduler
+import hn.pollorey.vendedorforaneo.domain.model.CustomerChipFilter
+import hn.pollorey.vendedorforaneo.domain.model.CustomerOrganization
 import hn.pollorey.vendedorforaneo.domain.model.CustomerRoute
 import hn.pollorey.vendedorforaneo.domain.model.CustomerZone
 import hn.pollorey.vendedorforaneo.domain.model.SyncStatus
@@ -64,10 +68,14 @@ fun CustomersScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val customers by customerRepository.observeAll().collectAsState(initial = emptyList())
+    val zoneLists by customerRepository.observeZoneListsWithClientes().collectAsState(initial = emptyList())
+    val purchaseTotals by customerRepository.observeCustomerPurchaseTotals().collectAsState(initial = emptyMap())
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedZone by remember { mutableStateOf<String?>(null) }
+    var selectedFilter by remember { mutableStateOf<CustomerChipFilter>(CustomerChipFilter.All) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showManageListsDialog by remember { mutableStateOf(false) }
+    var assignListsForCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var bannerMessage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     val availableZones = remember(customers) {
@@ -77,17 +85,20 @@ fun CustomersScreen(
             .sorted()
     }
 
-    val filtered = remember(customers, searchQuery, selectedZone) {
-        val q = searchQuery.trim().lowercase()
-        customers.filter { c ->
-            val matchesZone = selectedZone == null || c.zone.trim().equals(selectedZone, ignoreCase = true)
-            val matchesQuery = q.isEmpty() ||
-                c.name.lowercase().contains(q) ||
-                c.phone.lowercase().contains(q) ||
-                c.remoteCode.lowercase().contains(q) ||
-                c.identityOrRtn.lowercase().contains(q)
-            matchesZone && matchesQuery
-        }
+    val listCustomerIdsByListId = remember(zoneLists) {
+        zoneLists.associate { it.lista.id to it.clientes.map { c -> c.id }.toSet() }
+    }
+
+    val favoritesCount = remember(customers) { customers.count { it.isFavorito } }
+
+    val filtered = remember(customers, searchQuery, selectedFilter, listCustomerIdsByListId, purchaseTotals) {
+        CustomerOrganization.filterAndSort(
+            customers = customers,
+            query = searchQuery,
+            filter = selectedFilter,
+            listCustomerIdsByListId = listCustomerIdsByListId,
+            purchaseTotalsByCustomerId = purchaseTotals
+        )
     }
 
     Scaffold(
@@ -110,39 +121,36 @@ fun CustomersScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             NoticeBanner(
-                text = "Los clientes nuevos se envían a Django si hay red; si está sin conexión se guardan localmente y se sincronizan al reconectar."
+                text = "Los clientes nuevos se envían al sistema si hay red; si está sin conexión se guardan localmente y se sincronizan al reconectar."
             )
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Buscar por nombre, código o teléfono...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            LazyRow(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                item {
-                    FilterChip(
-                        selected = selectedZone == null,
-                        onClick = { selectedZone = null },
-                        label = { Text("Todas") }
-                    )
-                }
-                items(availableZones, key = { it }) { zone ->
-                    FilterChip(
-                        selected = selectedZone.equals(zone, ignoreCase = true),
-                        onClick = {
-                            selectedZone = if (selectedZone.equals(zone, ignoreCase = true)) null else zone
-                        },
-                        label = { Text(CustomerZone.displayLabel(zone)) }
-                    )
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Buscar por nombre, código o teléfono...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = { showManageListsDialog = true }) {
+                    Icon(Icons.Default.ListAlt, contentDescription = "Mis Zonas / Listas", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Mis Zonas")
                 }
             }
+
+            CustomerFilterChipsRow(
+                selectedFilter = selectedFilter,
+                onSelectFilter = { selectedFilter = it },
+                favoritesCount = favoritesCount,
+                zoneLists = zoneLists,
+                availableZones = availableZones
+            )
 
             if (bannerMessage != null) {
                 NoticeBanner(text = bannerMessage!!.first, isError = bannerMessage!!.second)
@@ -205,8 +213,32 @@ fun CustomersScreen(
                                         )
                                     }
                                 }
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Column(horizontalAlignment = Alignment.End) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FavoriteStarButton(
+                                            isFavorite = customer.isFavorito,
+                                            onClick = {
+                                                scope.launch {
+                                                    val res = customerRepository.toggleFavorite(customer)
+                                                    if (res.isSuccess) {
+                                                        val (updated, msg) = res.getOrThrow()
+                                                        if (updated.favoritoSyncPending) {
+                                                            SyncWorkScheduler.enqueueImmediateSync(context)
+                                                        }
+                                                        bannerMessage = msg to false
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        IconButton(onClick = { assignListsForCustomer = customer }) {
+                                            Icon(
+                                                Icons.Default.ListAlt,
+                                                contentDescription = "Asignar a listas de zona",
+                                                tint = PolloReyColors.InfoBlue
+                                            )
+                                        }
+                                    }
                                     SyncStatusBadge(status = customer.syncStatus)
                                     if (customer.syncStatus == SyncStatus.PENDING || customer.syncStatus == SyncStatus.ERROR) {
                                         Spacer(Modifier.height(6.dp))
@@ -260,6 +292,85 @@ fun CustomersScreen(
                     }
                 }
             }
+        )
+    }
+
+    if (showManageListsDialog) {
+        MisZonasListasDialog(
+            zoneLists = zoneLists,
+            allCustomers = customers,
+            onDismiss = { showManageListsDialog = false },
+            onCreateList = { nombre, zonaCodigo, desc, initialIds ->
+                scope.launch {
+                    val res = customerRepository.createZoneList(nombre, zonaCodigo, desc, initialIds)
+                    res.onSuccess { (saved, msg) ->
+                        if (saved.syncStatus != SyncStatus.SYNCED) {
+                            SyncWorkScheduler.enqueueImmediateSync(context)
+                        }
+                        bannerMessage = msg to false
+                    }.onFailure { err ->
+                        bannerMessage = (err.message ?: "Error al crear lista.") to true
+                    }
+                }
+            },
+            onUpdateList = { list, nombre, zonaCodigo, desc ->
+                scope.launch {
+                    val res = customerRepository.updateZoneList(list, nombre, zonaCodigo, desc)
+                    res.onSuccess { (saved, msg) ->
+                        if (saved.syncStatus != SyncStatus.SYNCED) {
+                            SyncWorkScheduler.enqueueImmediateSync(context)
+                        }
+                        bannerMessage = msg to false
+                    }.onFailure { err ->
+                        bannerMessage = (err.message ?: "Error al actualizar lista.") to true
+                    }
+                }
+            },
+            onReplaceListCustomers = { listaId, customerIds ->
+                scope.launch {
+                    val res = customerRepository.replaceCustomersInZoneList(listaId, customerIds)
+                    res.onSuccess { msg ->
+                        SyncWorkScheduler.enqueueImmediateSync(context)
+                        bannerMessage = msg to false
+                    }.onFailure { err ->
+                        bannerMessage = (err.message ?: "Error al actualizar clientes de la lista.") to true
+                    }
+                }
+            },
+            onDeleteList = { list ->
+                scope.launch {
+                    val res = customerRepository.deleteZoneList(list)
+                    res.onSuccess { msg ->
+                        if (selectedFilter is CustomerChipFilter.ZoneList &&
+                            (selectedFilter as CustomerChipFilter.ZoneList).listId == list.id
+                        ) {
+                            selectedFilter = CustomerChipFilter.All
+                        }
+                        SyncWorkScheduler.enqueueImmediateSync(context)
+                        bannerMessage = msg to false
+                    }.onFailure { err ->
+                        bannerMessage = (err.message ?: "Error al eliminar lista.") to true
+                    }
+                }
+            }
+        )
+    }
+
+    assignListsForCustomer?.let { targetCustomer ->
+        CustomerAssignListsDialog(
+            customer = targetCustomer,
+            zoneLists = zoneLists,
+            onDismiss = { assignListsForCustomer = null },
+            onToggleMembership = { listaId, include ->
+                scope.launch {
+                    val res = customerRepository.setCustomerInZoneList(listaId, targetCustomer.id, include)
+                    res.onSuccess { msg ->
+                        SyncWorkScheduler.enqueueImmediateSync(context)
+                        bannerMessage = msg to false
+                    }
+                }
+            },
+            onOpenManageLists = { showManageListsDialog = true }
         )
     }
 }

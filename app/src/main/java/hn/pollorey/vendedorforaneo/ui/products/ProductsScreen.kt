@@ -161,7 +161,7 @@ fun ProductsScreen(
                     icon = Icons.Default.Category,
                     title = if (searchQuery.isBlank()) "Sin productos disponibles en bodega" else "Sin resultados en bodega",
                     message = if (searchQuery.isBlank()) {
-                        "Presione Actualizar con conexión a Django para descargar los productos disponibles en Bodega."
+                        "Presione Actualizar con conexión a internet para descargar los productos disponibles en Bodega."
                     } else {
                         "No se encontraron productos con existencia en bodega para \"$searchQuery\"."
                     },

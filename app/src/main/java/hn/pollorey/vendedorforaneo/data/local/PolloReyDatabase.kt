@@ -11,6 +11,7 @@ import hn.pollorey.vendedorforaneo.data.local.dao.CategoryDao
 import hn.pollorey.vendedorforaneo.data.local.dao.CustomerDao
 import hn.pollorey.vendedorforaneo.data.local.dao.CxcPaymentDao
 import hn.pollorey.vendedorforaneo.data.local.dao.InvoiceDao
+import hn.pollorey.vendedorforaneo.data.local.dao.ListaZonaDao
 import hn.pollorey.vendedorforaneo.data.local.dao.LoadRequestDao
 import hn.pollorey.vendedorforaneo.data.local.dao.ManagementTaskDao
 import hn.pollorey.vendedorforaneo.data.local.dao.PrecioEspecialClienteDao
@@ -26,6 +27,8 @@ import hn.pollorey.vendedorforaneo.data.local.entity.CxcPaymentEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InventoryMovementEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.InvoiceItemEntity
+import hn.pollorey.vendedorforaneo.data.local.entity.ListaZonaClienteCrossRef
+import hn.pollorey.vendedorforaneo.data.local.entity.ListaZonaEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.LoadRequestEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.ManagementTaskEntity
 import hn.pollorey.vendedorforaneo.data.local.entity.PrecioEspecialClienteEntity
@@ -54,9 +57,11 @@ import hn.pollorey.vendedorforaneo.data.local.entity.SyncLogEntity
         ManagementTaskEntity::class,
         CxcPaymentEntity::class,
         SpecialProductRequestEntity::class,
-        PrecioEspecialClienteEntity::class
+        PrecioEspecialClienteEntity::class,
+        ListaZonaEntity::class,
+        ListaZonaClienteCrossRef::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -74,6 +79,7 @@ abstract class PolloReyDatabase : RoomDatabase() {
     abstract fun cxcPaymentDao(): CxcPaymentDao
     abstract fun specialProductRequestDao(): SpecialProductRequestDao
     abstract fun specialPriceDao(): PrecioEspecialClienteDao
+    abstract fun listaZonaDao(): ListaZonaDao
 
     /**
      * Limpia las tablas operativas al cerrar sesión o cambiar de servidor (Local <-> Producción),
@@ -387,6 +393,46 @@ abstract class PolloReyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE customers ADD COLUMN is_favorito INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE customers ADD COLUMN favorito_sync_pending INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS listas_zona (
+                        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        remote_id INTEGER,
+                        mobile_uuid TEXT NOT NULL,
+                        nombre TEXT NOT NULL,
+                        zona_codigo TEXT NOT NULL DEFAULT '',
+                        descripcion TEXT NOT NULL DEFAULT '',
+                        orden INTEGER NOT NULL DEFAULT 0,
+                        activa INTEGER NOT NULL DEFAULT 1,
+                        sync_status TEXT NOT NULL DEFAULT 'PENDING',
+                        sync_error TEXT NOT NULL DEFAULT '',
+                        created_at INTEGER NOT NULL DEFAULT 0,
+                        updated_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_listas_zona_remote_id ON listas_zona(remote_id)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_listas_zona_mobile_uuid ON listas_zona(mobile_uuid)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS lista_zona_clientes (
+                        lista_id INTEGER NOT NULL,
+                        cliente_id INTEGER NOT NULL,
+                        orden INTEGER NOT NULL DEFAULT 0,
+                        agregado_en INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(lista_id, cliente_id)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lista_zona_clientes_lista_id ON lista_zona_clientes(lista_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lista_zona_clientes_cliente_id ON lista_zona_clientes(cliente_id)")
+            }
+        }
+
         fun create(context: Context): PolloReyDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -401,7 +447,8 @@ abstract class PolloReyDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .build()
         }

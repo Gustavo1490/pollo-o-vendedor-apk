@@ -192,6 +192,7 @@ data class CustomerDto(
     @SerializedName("descuento_porcentaje") val descuentoPorcentaje: String? = "0.00",
     @SerializedName("solo_contado") val soloContado: Boolean = true,
     @SerializedName("credito_autorizado") val creditoAutorizado: Boolean? = null,
+    @SerializedName("is_favorito") val isFavorito: Boolean? = null,
     @SerializedName("precios_especiales") val preciosEspeciales: List<SpecialPriceDto>? = null
 )
 
@@ -220,6 +221,53 @@ data class CustomerCreateResponse(
     @SerializedName("advertencias") val advertencias: List<String>? = null,
     @SerializedName("detail") val detail: String? = null,
     @SerializedName("duplicado") val duplicado: CustomerDto? = null
+)
+
+data class CustomerFavoriteToggleRequest(
+    @SerializedName("cliente_id") val clienteId: Long? = null,
+    @SerializedName("mobile_uuid") val mobileUuid: String? = null,
+    @SerializedName("is_favorito") val isFavorito: Boolean
+)
+
+data class CustomerFavoriteToggleResponse(
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("is_favorito") val isFavorito: Boolean? = null,
+    @SerializedName("detail") val detail: String? = null
+)
+
+data class ListaZonaDto(
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("mobile_uuid") val mobileUuid: String? = null,
+    @SerializedName("nombre") val nombre: String,
+    @SerializedName("zona_codigo") val zonaCodigo: String? = "",
+    @SerializedName("descripcion") val descripcion: String? = "",
+    @SerializedName("orden") val orden: Int? = 0,
+    @SerializedName("activa") val activa: Boolean? = true,
+    @SerializedName("cliente_ids") val clienteIds: List<Long>? = null,
+    @SerializedName("cliente_uuids") val clienteUuids: List<String>? = null,
+    @SerializedName("actualizado_en") val actualizadoEn: String? = ""
+)
+
+data class ListasZonaResponse(
+    @SerializedName("results") val results: List<ListaZonaDto>? = null,
+    @SerializedName("server_time") val serverTime: String? = null
+)
+
+data class ListaZonaUpsertRequest(
+    @SerializedName("mobile_uuid") val mobileUuid: String,
+    @SerializedName("nombre") val nombre: String,
+    @SerializedName("zona_codigo") val zonaCodigo: String = "",
+    @SerializedName("descripcion") val descripcion: String = "",
+    @SerializedName("orden") val orden: Int = 0,
+    @SerializedName("activa") val activa: Boolean = true,
+    @SerializedName("cliente_ids") val clienteIds: List<Long> = emptyList(),
+    @SerializedName("cliente_uuids") val clienteUuids: List<String> = emptyList()
+)
+
+data class ListaZonaUpsertResponse(
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("lista") val lista: ListaZonaDto? = null,
+    @SerializedName("detail") val detail: String? = null
 )
 
 // =========================

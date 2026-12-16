@@ -5,7 +5,12 @@ import hn.pollorey.vendedorforaneo.data.remote.dto.AssignedVehicleResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CategoriesResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerCreateRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerCreateResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerFavoriteToggleRequest
+import hn.pollorey.vendedorforaneo.data.remote.dto.CustomerFavoriteToggleResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CustomersResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.ListaZonaUpsertRequest
+import hn.pollorey.vendedorforaneo.data.remote.dto.ListaZonaUpsertResponse
+import hn.pollorey.vendedorforaneo.data.remote.dto.ListasZonaResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentBatchRequest
 import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentBatchResponse
 import hn.pollorey.vendedorforaneo.data.remote.dto.CxcPaymentSyncResultDto
@@ -100,6 +105,15 @@ interface MobileApiService {
 
     @POST("customers/")
     suspend fun createCustomer(@Body request: CustomerCreateRequest): Response<CustomerCreateResponse>
+
+    @POST("customers/favorito/")
+    suspend fun toggleCustomerFavorite(@Body request: CustomerFavoriteToggleRequest): Response<CustomerFavoriteToggleResponse>
+
+    @GET("customers/listas-zona/")
+    suspend fun getZoneLists(): Response<ListasZonaResponse>
+
+    @POST("customers/listas-zona/")
+    suspend fun upsertZoneList(@Body request: ListaZonaUpsertRequest): Response<ListaZonaUpsertResponse>
 
     // 5. Vehículo, Inventario y Transferencias de Carga
     @GET("vehicles/assigned/")

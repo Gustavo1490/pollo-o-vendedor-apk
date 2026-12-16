@@ -1,19 +1,34 @@
 package hn.pollorey.vendedorforaneo.ui.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -22,13 +37,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -39,6 +60,7 @@ import hn.pollorey.vendedorforaneo.core.ui.components.ForceUpdateOverlay
 import hn.pollorey.vendedorforaneo.core.ui.components.MandatoryUpdateBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.OfflineStatusBanner
 import hn.pollorey.vendedorforaneo.domain.model.RouteStatus
+import hn.pollorey.vendedorforaneo.printer.PrinterConnectionState
 import hn.pollorey.vendedorforaneo.ui.billing.BillingScreen
 import hn.pollorey.vendedorforaneo.ui.customers.CustomersScreen
 import hn.pollorey.vendedorforaneo.ui.cxc.CxcCollectionScreen
@@ -69,18 +91,18 @@ object Routes {
     const val CXC_COLLECTION = "cxc_collection"
 
     fun titleFor(route: String?): String = when (route) {
-        DASHBOARD -> "Depósito Olanchito – Ruta"
-        PRODUCTS -> "Catálogo de Productos"
+        DASHBOARD -> "Depósito Olanchito - Ruta"
+        PRODUCTS -> "Catálogo General"
         CUSTOMERS -> "Clientes"
-        TRUCK_LOAD -> "Solicitar Productos y Carga"
+        TRUCK_LOAD -> "Pedir Carga / Iniciar Ruta"
         TASKS -> "Encargos de Gerencia"
-        ROUTE_START -> "Inicio de Ruta"
+        ROUTE_START -> "Revisar Carga"
         BILLING -> "Facturación en Ruta"
-        INVENTORY -> "Inventario del Vehículo"
-        HISTORY -> "Historial de Facturas"
-        SETTLEMENT -> "Liquidación y Regreso"
-        PRINTER -> "Impresora Zebra ZQ320"
-        CXC_COLLECTION -> "Cobrar Saldo Pendiente (CxC)"
+        INVENTORY -> "Mis Productos"
+        HISTORY -> "Facturas de Hoy"
+        SETTLEMENT -> "Cerrar Día / Liquidar"
+        PRINTER -> "Configurar Impresora"
+        CXC_COLLECTION -> "Cobrar Crédito / Abonos"
         else -> "Pollo Rey"
     }
 }
@@ -169,46 +191,150 @@ fun PolloReyRootApp(container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination?.route
     val isTopLevel = currentDestination == Routes.DASHBOARD || currentDestination == null
+    var showMoreOptionsSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = PolloReyColors.SurfaceBackground,
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             Column {
-                OfflineStatusBanner(
-                    routeStatus = currentRoute?.status,
-                    printerState = printerState,
-                    isOnline = isOnline,
-                    isSyncing = isSyncing,
-                    pendingCount = totalPending,
-                    conflictCount = conflictInvoices,
-                    onSyncClick = {
-                        scope.launch {
-                            container.syncManager.syncPendingOperations(includeCatalogRefresh = false)
-                        }
-                    },
-                    onPrinterClick = {
-                        if (currentDestination != Routes.PRINTER) {
-                            navController.navigate(Routes.PRINTER) {
-                                launchSingleTop = true
+                if (isTopLevel) {
+                    val isPrinterConnected = printerState is PrinterConnectionState.Connected
+                    Surface(
+                        color = PolloReyColors.CrimsonPrimary,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Routes.titleFor(Routes.DASHBOARD),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    onClick = {
+                                        if (!isSyncing) {
+                                            scope.launch {
+                                                container.syncManager.syncPendingOperations(includeCatalogRefresh = false)
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = when {
+                                        isSyncing -> Color(0xFF1D4ED8)
+                                        isOnline -> Color(0xFF15803D)
+                                        else -> Color(0xFFD97706)
+                                    },
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = when {
+                                                isSyncing -> Icons.Default.Sync
+                                                isOnline -> Icons.Default.CloudDone
+                                                else -> Icons.Default.CloudOff
+                                            },
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = when {
+                                                isSyncing -> "Sincronizando..."
+                                                isOnline && totalPending > 0 -> "En línea • $totalPending pendientes"
+                                                isOnline -> "En línea"
+                                                totalPending > 0 -> "Sin internet • $totalPending pendientes"
+                                                else -> "Sin internet"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    onClick = {
+                                        navController.navigate(Routes.PRINTER) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = if (isPrinterConnected) Color(0xFF15803D) else Color(0xFFD97706)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Print,
+                                        contentDescription = if (isPrinterConnected) "Impresora conectada" else "Configurar impresora",
+                                        tint = Color.White,
+                                        modifier = Modifier
+                                            .padding(8.dp)
+                                            .size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = { showMoreOptionsSheet = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Más opciones",
+                                        tint = Color.White
+                                    )
+                                }
                             }
                         }
                     }
-                )
-                if (showMandatoryUpdateBanner && forceUpdateState != null) {
-                    MandatoryUpdateBanner(state = forceUpdateState!!)
-                }
-                TopAppBar(
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    title = {
-                        Text(
-                            text = Routes.titleFor(currentDestination),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    navigationIcon = {
-                        if (!isTopLevel) {
+                    if (showMandatoryUpdateBanner && forceUpdateState != null) {
+                        MandatoryUpdateBanner(state = forceUpdateState!!)
+                    }
+                } else {
+                    OfflineStatusBanner(
+                        routeStatus = currentRoute?.status,
+                        printerState = printerState,
+                        isOnline = isOnline,
+                        isSyncing = isSyncing,
+                        pendingCount = totalPending,
+                        conflictCount = conflictInvoices,
+                        onSyncClick = {
+                            scope.launch {
+                                container.syncManager.syncPendingOperations(includeCatalogRefresh = false)
+                            }
+                        },
+                        onPrinterClick = {
+                            if (currentDestination != Routes.PRINTER) {
+                                navController.navigate(Routes.PRINTER) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    )
+                    if (showMandatoryUpdateBanner && forceUpdateState != null) {
+                        MandatoryUpdateBanner(state = forceUpdateState!!)
+                    }
+                    TopAppBar(
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        title = {
+                            Text(
+                                text = Routes.titleFor(currentDestination),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        navigationIcon = {
                             IconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -216,13 +342,13 @@ fun PolloReyRootApp(container: AppContainer) {
                                     tint = Color.White
                                 )
                             }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = PolloReyColors.CrimsonPrimary,
-                        titleContentColor = Color.White
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = PolloReyColors.CrimsonPrimary,
+                            titleContentColor = Color.White
+                        )
                     )
-                )
+                }
             }
         }
     ) { padding ->
@@ -259,6 +385,9 @@ fun PolloReyRootApp(container: AppContainer) {
                     onNavigateSettlement = { navController.navigate(Routes.SETTLEMENT) },
                     onNavigatePrinter = { navController.navigate(Routes.PRINTER) },
                     onNavigateCxc = { navController.navigate(Routes.CXC_COLLECTION) },
+                    showMoreOptions = showMoreOptionsSheet,
+                    onOpenMoreOptions = { showMoreOptionsSheet = true },
+                    onDismissMoreOptions = { showMoreOptionsSheet = false },
                     onLoggedOut = {}
                 )
             }
