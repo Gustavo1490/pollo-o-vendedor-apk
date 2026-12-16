@@ -10,6 +10,7 @@ interface FiscalDocumentConfigProvider {
 
 data class FiscalConfig(
     val commercialName: String,
+    val slogan: String = "\"DISTRIBUIMOS FRESCURA, SERVICIO Y CALIDAD.\"",
     val location: String,
     val phoneLabel: String,
     val issuerRtn: String,
@@ -23,7 +24,8 @@ data class FiscalConfig(
 
 class DemoFiscalDocumentConfigProvider : FiscalDocumentConfigProvider {
     override fun getConfig(): FiscalConfig = FiscalConfig(
-        commercialName = "DISTRIBUIDORA POLLO REY",
+        commercialName = "DEPOSITO OLANCHITO",
+        slogan = "\"DISTRIBUIMOS FRESCURA, SERVICIO Y CALIDAD.\"",
         location = "Olanchito, Yoro, Honduras",
         phoneLabel = "Tel. Demo: (504) 2446-0000",
         issuerRtn = "0000-0000-000000 (DEMO)",

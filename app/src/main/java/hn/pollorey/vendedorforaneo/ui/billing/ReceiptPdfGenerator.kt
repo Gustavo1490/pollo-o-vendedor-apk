@@ -100,6 +100,10 @@ object ReceiptPdfGenerator {
 
         canvas.drawText(fiscalConfig.commercialName, centerX, y, titlePaint)
         y += 16f
+        if (fiscalConfig.slogan.isNotBlank()) {
+            canvas.drawText(fiscalConfig.slogan, centerX, y, subtitlePaint)
+            y += 13f
+        }
         canvas.drawText(fiscalConfig.location, centerX, y, subtitlePaint)
         y += 13f
         canvas.drawText(fiscalConfig.phoneLabel, centerX, y, subtitlePaint)

@@ -169,6 +169,9 @@ fun InvoiceDocumentSection(
             Spacer(Modifier.height(8.dp))
 
             Text(fiscalConfig.commercialName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (fiscalConfig.slogan.isNotBlank()) {
+                Text(fiscalConfig.slogan, style = MaterialTheme.typography.bodySmall, color = PolloReyColors.TextSecondary)
+            }
             Text(fiscalConfig.location, style = MaterialTheme.typography.bodyMedium, color = PolloReyColors.TextSecondary)
 
             Spacer(Modifier.height(8.dp))

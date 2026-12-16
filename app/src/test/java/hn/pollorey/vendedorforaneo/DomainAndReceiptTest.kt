@@ -203,11 +203,83 @@ class DomainAndReceiptTest {
         val cpcl = String(ReceiptLayoutEngine.buildPrinterPayload(lines, PrinterLanguage.CPCL), Charsets.ISO_8859_1)
         assertTrue(cpcl.contains("PW 576"))
         assertTrue(cpcl.contains("PRINT"))
+        assertFalse(cpcl.contains("\nFORM\r\n"))
 
         val zpl = String(ReceiptLayoutEngine.buildPrinterPayload(lines, PrinterLanguage.ZPL), Charsets.UTF_8)
         assertTrue(zpl.contains("^CI28"))
         assertTrue(zpl.contains("^PW576"))
         assertTrue(zpl.contains("^XZ"))
+    }
+
+    @Test
+    fun `encabezado Deposito Olanchito, margen 24 dots, ancho 44 chars y corte journal en factura y pagina de prueba`() {
+        val fiscalConfig = DemoFiscalDocumentConfigProvider().getConfig()
+        val invoice = InvoiceEntity(
+            id = 10,
+            routeId = 1,
+            documentType = DocumentType.COMPROBANTE_INTERNO,
+            documentNumber = "CI-000010",
+            issuedAt = 1764140000000L,
+            sellerName = "Vendedor Ruta Olanchito",
+            vehicleId = "Camión 2",
+            customerNameSnapshot = "Pulpería La Esperanza",
+            paymentMethod = PaymentMethod.EFECTIVO,
+            subtotal = BigDecimal("150.00"),
+            taxRatePercent = 0,
+            taxAmount = BigDecimal("0.00"),
+            total = BigDecimal("150.00")
+        )
+        val items = listOf(
+            InvoiceItemEntity(
+                id = 1,
+                invoiceId = 10,
+                productId = 1,
+                productCode = "0112",
+                productName = "ALAS DE POLLO PROG",
+                unitOfMeasure = UnitOfMeasure.LIBRA,
+                quantity = BigDecimal("3.000"),
+                unitPrice = BigDecimal("50.00"),
+                lineSubtotal = BigDecimal("150.00")
+            )
+        )
+        val invoiceLines = ReceiptLayoutEngine.buildInvoiceLines(
+            invoiceWithItems = InvoiceWithItems(invoice, items),
+            fiscalConfig = fiscalConfig
+        )
+        val testLines = ReceiptLayoutEngine.buildTestPageLines(
+            sellerName = "Vendedor Prueba",
+            vehicleId = "Camion 1",
+            driverName = "Bluetooth Classic SPP",
+            language = PrinterLanguage.CPCL
+        )
+
+        for (docLines in listOf(invoiceLines, testLines)) {
+            val joined = docLines.joinToString("\n") { it.text }
+            assertTrue(joined.contains("DEPOSITO OLANCHITO"))
+            assertTrue(joined.contains("\"DISTRIBUIMOS FRESCURA, SERVICIO Y CALIDAD.\""))
+            assertTrue(joined.contains("Olanchito, Yoro, Honduras"))
+            assertFalse(joined.lowercase().contains("pollo rey"))
+            assertTrue(
+                "Alguna línea excede ${ReceiptLayoutEngine.LINE_CHARS} chars",
+                docLines.all { it.text.length <= ReceiptLayoutEngine.LINE_CHARS }
+            )
+
+            val cpcl = String(ReceiptLayoutEngine.buildPrinterPayload(docLines, PrinterLanguage.CPCL), Charsets.ISO_8859_1)
+            assertTrue(cpcl.contains("! U1 setvar \"media.type\" \"journal\"\r\n"))
+            assertTrue(cpcl.contains("PW 576\r\n"))
+            assertTrue(cpcl.contains("TEXT 7 0 24 "))
+            assertTrue(cpcl.endsWith("LEFT\r\nPRINT\r\n"))
+            assertFalse(cpcl.contains("\r\nFORM\r\n"))
+        }
+
+        // Verificar altura dinámica: Y_final + 120 dots en página de prueba
+        val testCpcl = String(ReceiptLayoutEngine.buildPrinterPayload(testLines, PrinterLanguage.CPCL), Charsets.ISO_8859_1)
+        val headerMatch = Regex("! 0 200 200 (\\d+) 1").find(testCpcl)
+        val lastTextMatch = Regex("TEXT 7 0 \\d+ (\\d+) ").findAll(testCpcl).lastOrNull()
+        assertTrue(headerMatch != null && lastTextMatch != null)
+        val totalHeight = headerMatch!!.groupValues[1].toInt()
+        val lastTextY = lastTextMatch!!.groupValues[1].toInt()
+        assertEquals(lastTextY + 26 + 120, totalHeight)
     }
 
     @Test

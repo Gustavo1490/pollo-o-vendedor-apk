@@ -12,14 +12,17 @@ import java.text.Normalizer
  * Motor de diseño térmico optimizado para Zebra ZQ320:
  * - Rollo de papel: 80 mm
  * - Ancho imprimible real verificado: 72 mm = 576 dots a 203 dpi (8 dots/mm)
- * - Columnas monoespaciadas efectivas: 48 caracteres (12 dots/carácter)
+ * - Margen lateral seguro: 24 dots por lado -> ancho útil de 528 dots
+ * - Columnas monoespaciadas efectivas: 44 caracteres (12 dots/carácter)
  */
 object ReceiptLayoutEngine {
 
     const val PAPER_WIDTH_MM = 80
     const val PRINTABLE_WIDTH_MM = 72
     const val PRINTABLE_WIDTH_DOTS = 576
-    const val LINE_CHARS = 48
+    const val SAFE_MARGIN_X_DOTS = 24
+    const val SAFE_CONTENT_WIDTH_DOTS = PRINTABLE_WIDTH_DOTS - (SAFE_MARGIN_X_DOTS * 2)
+    const val LINE_CHARS = 44
 
     data class TicketLine(
         val text: String,
@@ -39,19 +42,24 @@ object ReceiptLayoutEngine {
         val lines = mutableListOf<TicketLine>()
 
         if (isLegacyCaiDemo) {
-            lines += TicketLine("================================================", bold = true)
-            lines += TicketLine("DOCUMENTO DE DEMOSTRACION - SIN VALIDEZ FISCAL", bold = true, centered = true)
-            lines += TicketLine("================================================", bold = true)
+            lines += TicketLine(separator('='), bold = true)
+            wrapText("DOCUMENTO DE DEMOSTRACION - SIN VALIDEZ FISCAL", LINE_CHARS)
+                .forEach { lines += TicketLine(it, bold = true, centered = true) }
+            lines += TicketLine(separator('='), bold = true)
         }
 
         lines += TicketLine(fiscalConfig.commercialName, bold = true, centered = true, doubleHeight = true)
+        if (fiscalConfig.slogan.isNotBlank()) {
+            lines += TicketLine(fiscalConfig.slogan, centered = true)
+        }
         lines += TicketLine(fiscalConfig.location, centered = true)
         lines += TicketLine(fiscalConfig.phoneLabel, centered = true)
 
         if (isOfficialCai || isLegacyCaiDemo) {
             val rtn = inv.issuerRtnDemo.ifBlank { fiscalConfig.issuerRtn }
             if (rtn.isNotBlank()) {
-                lines += TicketLine("RTN Emisor: $rtn", centered = true)
+                wrapText("RTN Emisor: $rtn", LINE_CHARS)
+                    .forEach { lines += TicketLine(it, centered = true) }
             }
         }
 
@@ -63,7 +71,8 @@ object ReceiptLayoutEngine {
                 lines += TicketLine("FACTURA FISCAL CAI", bold = true, centered = true)
                 lines += TicketLine("Factura No.: $displayNumber", bold = true)
                 if (inv.caiDemo.isNotBlank()) {
-                    lines += TicketLine("CAI: ${inv.caiDemo}")
+                    wrapText("CAI: ${inv.caiDemo}", LINE_CHARS)
+                        .forEach { lines += TicketLine(it) }
                 }
                 if (inv.authorizedRangeDemo.isNotBlank()) {
                     wrapText("Rango: ${inv.authorizedRangeDemo}", LINE_CHARS)
@@ -76,7 +85,8 @@ object ReceiptLayoutEngine {
             isLegacyCaiDemo -> {
                 lines += TicketLine("FACTURA CAI - MODO DEMOSTRACION", bold = true, centered = true)
                 lines += TicketLine("No. Doc: $displayNumber", bold = true)
-                lines += TicketLine("CAI (Demo): ${inv.caiDemo.ifBlank { fiscalConfig.cai }}")
+                wrapText("CAI (Demo): ${inv.caiDemo.ifBlank { fiscalConfig.cai }}", LINE_CHARS)
+                    .forEach { lines += TicketLine(it) }
                 wrapText("Rango: ${inv.authorizedRangeDemo.ifBlank { fiscalConfig.authorizedRange }}", LINE_CHARS)
                     .forEach { lines += TicketLine(it) }
                 lines += TicketLine("Fecha Limite: ${inv.emissionLimitDateDemo.ifBlank { fiscalConfig.emissionLimitDate }}")
@@ -92,24 +102,25 @@ object ReceiptLayoutEngine {
             lines += TicketLine("*** COPIA / REIMPRESION ***", bold = true, centered = true)
         }
 
+        val metaMaxLen = LINE_CHARS - 12
         lines += TicketLine(separator('-'))
         lines += TicketLine("Fecha/Hora: ${Formatters.formatDateTime(inv.issuedAt)}")
-        lines += TicketLine("Vendedor  : ${truncate(inv.sellerName, 36)}")
-        lines += TicketLine("Vehiculo  : ${truncate(inv.vehicleId, 36)}")
-        lines += TicketLine("Cliente   : ${truncate(inv.customerNameSnapshot, 36)}")
+        lines += TicketLine("Vendedor  : ${truncate(inv.sellerName, metaMaxLen)}")
+        lines += TicketLine("Vehiculo  : ${truncate(inv.vehicleId, metaMaxLen)}")
+        lines += TicketLine("Cliente   : ${truncate(inv.customerNameSnapshot, metaMaxLen)}")
         if (inv.customerRtnSnapshot.isNotBlank()) {
-            lines += TicketLine("RTN/ID    : ${truncate(inv.customerRtnSnapshot, 36)}")
+            lines += TicketLine("RTN/ID    : ${truncate(inv.customerRtnSnapshot, metaMaxLen)}")
         }
         lines += TicketLine("Pago      : ${inv.paymentMethod.displayName}", bold = true)
         if (inv.bankName.isNotBlank()) {
-            lines += TicketLine("Banco     : ${truncate(inv.bankName, 36)}")
+            lines += TicketLine("Banco     : ${truncate(inv.bankName, metaMaxLen)}")
         }
         if (inv.paymentReference.isNotBlank()) {
-            lines += TicketLine("Ref/Vouch.: ${truncate(inv.paymentReference, 36)}")
+            lines += TicketLine("Ref/Vouch.: ${truncate(inv.paymentReference, metaMaxLen)}")
         }
         lines += TicketLine(separator('-'))
 
-        // Cabecera de detalle (48 chars)
+        // Cabecera de detalle (44 chars)
         // CANT(9) + " " + P.UNIT(12) + " " + SUBTOTAL(14) en segunda línea, nombre completo en primera
         lines += TicketLine(padColumns("DESCRIPCION", "IMPORTE", LINE_CHARS), bold = true)
         lines += TicketLine("  CANTIDAD x PRECIO UNIT.", bold = false)
@@ -167,12 +178,13 @@ object ReceiptLayoutEngine {
 
         if (isLegacyCaiDemo) {
             lines += TicketLine("")
-            lines += TicketLine("DOCUMENTO DE DEMOSTRACION - SIN VALIDEZ FISCAL", bold = true, centered = true)
+            wrapText("DOCUMENTO DE DEMOSTRACION - SIN VALIDEZ FISCAL", LINE_CHARS)
+                .forEach { lines += TicketLine(it, bold = true, centered = true) }
             lines += TicketLine("Datos fiscales ficticios de prueba", centered = true)
         } else {
             lines += TicketLine("")
             lines += TicketLine("Gracias por su compra!", bold = true, centered = true)
-            lines += TicketLine("Distribuidora Pollo Rey - Olanchito", centered = true)
+            lines += TicketLine("DEPOSITO OLANCHITO - Olanchito, Yoro", centered = true)
         }
 
         return lines
@@ -185,27 +197,30 @@ object ReceiptLayoutEngine {
         language: PrinterLanguage
     ): List<TicketLine> {
         val now = Formatters.formatDateTime(System.currentTimeMillis())
+        val metaMaxLen = LINE_CHARS - 12
         return listOf(
-            TicketLine("================================================", bold = true),
-            TicketLine("DISTRIBUIDORA POLLO REY", bold = true, centered = true, doubleHeight = true),
+            TicketLine(separator('='), bold = true),
+            TicketLine("DEPOSITO OLANCHITO", bold = true, centered = true, doubleHeight = true),
+            TicketLine("\"DISTRIBUIMOS FRESCURA, SERVICIO Y CALIDAD.\"", centered = true),
             TicketLine("Olanchito, Yoro, Honduras", centered = true),
             TicketLine("PRUEBA DE IMPRESION - ZEBRA ZQ320", bold = true, centered = true),
-            TicketLine("================================================", bold = true),
+            TicketLine(separator('='), bold = true),
             TicketLine("Fecha/Hora: $now"),
-            TicketLine("Vendedor  : ${truncate(sellerName, 36)}"),
-            TicketLine("Vehiculo  : ${truncate(vehicleId, 36)}"),
-            TicketLine("Driver    : ${truncate(driverName, 36)}"),
+            TicketLine("Vendedor  : ${truncate(sellerName, metaMaxLen)}"),
+            TicketLine("Vehiculo  : ${truncate(vehicleId, metaMaxLen)}"),
+            TicketLine("Driver    : ${truncate(driverName, metaMaxLen)}"),
             TicketLine("Lenguaje  : ${language.name}"),
-            TicketLine("Rollo     : $PAPER_WIDTH_MM mm (Imprimible: $PRINTABLE_WIDTH_MM mm / $PRINTABLE_WIDTH_DOTS dots)"),
+            TicketLine("Rollo     : ${PAPER_WIDTH_MM}mm ($PRINTABLE_WIDTH_DOTS dots / util $SAFE_CONTENT_WIDTH_DOTS)"),
+            TicketLine("Margen    : $SAFE_MARGIN_X_DOTS dots izq/der ($LINE_CHARS chars)"),
             TicketLine(separator('-')),
-            TicketLine("|<------- ANCHO 72mm / 576 DOTS / 48C -------->|", bold = true),
-            TicketLine("123456789012345678901234567890123456789012345678"),
+            TicketLine("|<---- ANCHO UTIL 528 DOTS / 44 CHARS ---->|" , bold = true),
+            TicketLine("12345678901234567890123456789012345678901234"),
             TicketLine(separator('-')),
             TicketLine("Prueba espanol: Pollo, Camion, Ninos, Pena"),
             TicketLine("Moneda        : L. 1,250.00 (ISV 15% DEMO)"),
             TicketLine(separator('=')),
             TicketLine("IMPRESORA LISTA PARA FACTURACION EN RUTA", bold = true, centered = true),
-            TicketLine("================================================", bold = true)
+            TicketLine(separator('='), bold = true)
         )
     }
 
@@ -235,11 +250,11 @@ object ReceiptLayoutEngine {
      * CPCL es interpretado directamente por la ZQ320 sin requerir recalibración de etiquetas.
      */
     private fun buildCpclBytes(lines: List<TicketLine>): ByteArray {
-        val marginX = 8
+        val marginX = SAFE_MARGIN_X_DOTS
         val normalStepY = 26
         val doubleStepY = 44
         val topMargin = 20
-        val bottomFeed = 90
+        val bottomFeed = 120
 
         var cursorY = topMargin
         val body = StringBuilder()
@@ -251,32 +266,35 @@ object ReceiptLayoutEngine {
                 continue
             }
 
-            if (line.centered) {
-                body.append("CENTER\r\n")
-            } else {
-                body.append("LEFT\r\n")
-            }
+            val wrappedSegments = wrapText(clean, LINE_CHARS)
+            for (segment in wrappedSegments) {
+                if (line.centered) {
+                    body.append("CENTER\r\n")
+                } else {
+                    body.append("LEFT\r\n")
+                }
 
-            if (line.bold) {
-                body.append("SETBOLD 1\r\n")
-            }
+                if (line.bold) {
+                    body.append("SETBOLD 1\r\n")
+                }
 
-            if (line.doubleHeight) {
-                // Fuente 7 tamaño 0 con escala 1x2 para encabezados legibles en 72mm
-                body.append("SETMAG 1 2\r\n")
-                val x = if (line.centered) 0 else marginX
-                body.append("TEXT 7 0 $x $cursorY $clean\r\n")
-                body.append("SETMAG 0 0\r\n")
-                cursorY += doubleStepY
-            } else {
-                // Fuente 7 tamaño 0 (12 dots de ancho -> 48 caracteres exactos en 576 dots)
-                val x = if (line.centered) 0 else marginX
-                body.append("TEXT 7 0 $x $cursorY $clean\r\n")
-                cursorY += normalStepY
-            }
+                if (line.doubleHeight) {
+                    // Fuente 7 tamaño 0 con escala 1x2 para encabezados legibles en 528 dots útiles
+                    body.append("SETMAG 1 2\r\n")
+                    val x = if (line.centered) 0 else marginX
+                    body.append("TEXT 7 0 $x $cursorY $segment\r\n")
+                    body.append("SETMAG 0 0\r\n")
+                    cursorY += doubleStepY
+                } else {
+                    // Fuente 7 tamaño 0 (12 dots de ancho -> 44 caracteres = 528 dots útiles)
+                    val x = if (line.centered) 0 else marginX
+                    body.append("TEXT 7 0 $x $cursorY $segment\r\n")
+                    cursorY += normalStepY
+                }
 
-            if (line.bold) {
-                body.append("SETBOLD 0\r\n")
+                if (line.bold) {
+                    body.append("SETBOLD 0\r\n")
+                }
             }
         }
 
@@ -291,7 +309,6 @@ object ReceiptLayoutEngine {
             append("ON-FEED IGNORE\r\n")
             append(body)
             append("LEFT\r\n")
-            append("FORM\r\n")
             append("PRINT\r\n")
         }
 
@@ -302,7 +319,7 @@ object ReceiptLayoutEngine {
      * Genera comandos ZPL con ^CI28 (UTF-8) para impresoras Zebra ZQ320 configuradas en modo ZPL.
      */
     private fun buildZplBytes(lines: List<TicketLine>): ByteArray {
-        val marginX = 8
+        val marginX = SAFE_MARGIN_X_DOTS
         val normalStepY = 26
         val doubleStepY = 42
         var cursorY = 20
