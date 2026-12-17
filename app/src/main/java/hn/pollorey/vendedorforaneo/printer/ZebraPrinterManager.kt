@@ -18,9 +18,19 @@ import hn.pollorey.vendedorforaneo.data.repository.PrinterConfigRepository
 import hn.pollorey.vendedorforaneo.data.repository.RouteOperationsRepository
 import hn.pollorey.vendedorforaneo.domain.fiscal.FiscalDocumentConfigProvider
 import hn.pollorey.vendedorforaneo.domain.model.PrinterLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -55,6 +65,8 @@ class ZebraPrinterManager(
     private val linkOsTransport: ZebraPrinterTransport = LinkOsSdkTransport()
     private val connectionMutex = Mutex()
     private val favoriteStore = FavoritePrinterStore(context)
+    private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var heartbeatJob: Job? = null
 
     val isLinkOsSdkInstalled: Boolean
         get() = LinkOsSdkTransport.isSdkAvailable()
@@ -76,10 +88,125 @@ class ZebraPrinterManager(
     private val _discoveredDevices = MutableStateFlow<List<BluetoothPrinterDevice>>(emptyList())
     val discoveredDevices: StateFlow<List<BluetoothPrinterDevice>> = _discoveredDevices.asStateFlow()
 
+    private val _deviceListMode = MutableStateFlow(DeviceListMode.BONDED_ONLY)
+    val deviceListMode: StateFlow<DeviceListMode> = _deviceListMode.asStateFlow()
+
+    private val _isBluetoothEnabled = MutableStateFlow(isBluetoothEnabled())
+    val isBluetoothEnabledState: StateFlow<Boolean> = _isBluetoothEnabled.asStateFlow()
+
+    private val _disconnectNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val disconnectNotices: SharedFlow<String> = _disconnectNotices.asSharedFlow()
+
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private var discoveryReceiver: BroadcastReceiver? = null
+    private var bluetoothStateReceiver: BroadcastReceiver? = null
+
+    init {
+        registerBluetoothStateReceiver()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun registerBluetoothStateReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                        val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                        _isBluetoothEnabled.value = (state == BluetoothAdapter.STATE_ON)
+                        if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                            stopDiscovery()
+                            _discoveredDevices.value = emptyList()
+                            val wasActive = _connectionState.value is PrinterConnectionState.Connected ||
+                                _connectionState.value is PrinterConnectionState.Printing ||
+                                activeTransport.isConnected()
+                            activeTransport.forceCloseQuietly()
+                            managerScope.launch {
+                                handleConnectionLost(showNotice = wasActive)
+                            }
+                        }
+                    }
+
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                        val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        }
+                        val mac = device?.address ?: return
+                        val connectedMac = activeTransport.connectedAddress()
+                            ?: (_connectionState.value as? PrinterConnectionState.Connected)?.macAddress
+                            ?: if (_connectionState.value is PrinterConnectionState.Printing) {
+                                favoriteStore.getFavorite()?.macAddress
+                            } else {
+                                null
+                            }
+                        if (connectedMac != null && connectedMac.equals(mac, ignoreCase = true)) {
+                            activeTransport.forceCloseQuietly()
+                            managerScope.launch {
+                                handleConnectionLost(showNotice = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        bluetoothStateReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun startHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = managerScope.launch {
+            while (isActive) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                when (_connectionState.value) {
+                    is PrinterConnectionState.Printing,
+                    is PrinterConnectionState.Connecting -> continue
+                    is PrinterConnectionState.Connected -> Unit
+                    else -> break
+                }
+                if (!isBluetoothEnabled()) {
+                    handleConnectionLost(showNotice = true)
+                    break
+                }
+                val stillAlive = activeTransport.verifyConnection()
+                if (!stillAlive) {
+                    handleConnectionLost(showNotice = true)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun stopHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+    }
+
+    private suspend fun handleConnectionLost(showNotice: Boolean) {
+        stopHeartbeat()
+        activeTransport.forceCloseQuietly()
+        activeTransport.disconnect()
+        _connectionState.value = PrinterConnectionState.Disconnected
+        val currentSheet = _connectionSheetState.value
+        if (currentSheet is PrinterConnectionSheetState.Connected || currentSheet is PrinterConnectionSheetState.Connecting) {
+            _connectionSheetState.value = PrinterConnectionSheetState.Hidden
+        }
+        if (showNotice) {
+            _disconnectNotices.tryEmit("Impresora sin conexión")
+        }
+    }
 
     private fun bluetoothAdapter(): BluetoothAdapter? {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -96,37 +223,68 @@ class ZebraPrinterManager(
         _connectionSheetState.value = PrinterConnectionSheetState.Hidden
     }
 
+    fun clearDiscoveredDevices() {
+        _discoveredDevices.value = emptyList()
+    }
+
     @SuppressLint("MissingPermission")
     fun refreshBondedDevices(): Result<List<BluetoothPrinterDevice>> {
+        stopDiscovery()
+        _deviceListMode.value = DeviceListMode.BONDED_ONLY
         if (!BluetoothPermissionHelper.hasAllPermissions(context)) {
+            _discoveredDevices.value = emptyList()
             return Result.failure(IllegalStateException("Otorgue los permisos de Bluetooth para buscar la impresora Zebra ZQ320."))
         }
         val adapter = bluetoothAdapter()
-            ?: return Result.failure(IllegalStateException("Bluetooth no disponible en este equipo."))
+        if (adapter == null) {
+            _isBluetoothEnabled.value = false
+            _discoveredDevices.value = emptyList()
+            return Result.failure(IllegalStateException("Bluetooth no disponible en este equipo."))
+        }
+        _isBluetoothEnabled.value = adapter.isEnabled
         if (!adapter.isEnabled) {
-            return Result.failure(IllegalStateException("Active el Bluetooth del teléfono para detectar impresoras."))
+            _discoveredDevices.value = emptyList()
+            return Result.failure(IllegalStateException("Encienda el Bluetooth para continuar"))
         }
 
-        val bonded = adapter.bondedDevices.orEmpty().map { device ->
-            device.toPrinterDevice(isBonded = true)
-        }
-        mergeDevices(bonded)
-        return Result.success(_discoveredDevices.value)
+        val sortedBonded = adapter.bondedDevices.orEmpty()
+            .map { device -> device.toPrinterDevice(isBonded = true) }
+            .sortedWith(
+                compareByDescending<BluetoothPrinterDevice> { it.isLikelyZebra }
+                    .thenBy { it.name.lowercase() }
+            )
+        _discoveredDevices.value = sortedBonded
+        return Result.success(sortedBonded)
     }
 
     @SuppressLint("MissingPermission")
     fun startDiscovery(): Result<Unit> {
         if (!BluetoothPermissionHelper.hasAllPermissions(context)) {
+            stopDiscovery()
+            _discoveredDevices.value = emptyList()
             return Result.failure(IllegalStateException("Permisos de Bluetooth requeridos para buscar dispositivos."))
         }
         val adapter = bluetoothAdapter()
-            ?: return Result.failure(IllegalStateException("Bluetooth no disponible en este equipo."))
+        if (adapter == null) {
+            _isBluetoothEnabled.value = false
+            stopDiscovery()
+            _discoveredDevices.value = emptyList()
+            return Result.failure(IllegalStateException("Bluetooth no disponible en este equipo."))
+        }
+        _isBluetoothEnabled.value = adapter.isEnabled
         if (!adapter.isEnabled) {
-            return Result.failure(IllegalStateException("El Bluetooth está apagado. Actívelo e intente nuevamente."))
+            stopDiscovery()
+            _discoveredDevices.value = emptyList()
+            return Result.failure(IllegalStateException("Encienda el Bluetooth para continuar"))
         }
 
-        refreshBondedDevices()
         stopDiscovery()
+        _deviceListMode.value = DeviceListMode.DISCOVERED
+        _discoveredDevices.value = emptyList()
+        val bonded = adapter.bondedDevices.orEmpty().map { device ->
+            device.toPrinterDevice(isBonded = true)
+        }
+        mergeDevices(bonded)
 
         val receiver = object : BroadcastReceiver() {
             @SuppressLint("MissingPermission")
@@ -224,6 +382,7 @@ class ZebraPrinterManager(
                     macAddress = fav.macAddress,
                     driverName = activeTransport.driverName
                 )
+                startHeartbeat()
                 return@withLock Result.success(Unit)
             }
 
@@ -240,6 +399,31 @@ class ZebraPrinterManager(
         }
     }
 
+    suspend fun hasFavoritePrinter(): Boolean {
+        if (favoriteStore.getFavorite() != null) return true
+        return configRepository.getConfig().macAddress.isNotBlank()
+    }
+
+    suspend fun reconnectFavoriteFromIndicator(): Result<Unit> {
+        return connectionMutex.withLock {
+            val fav = favoriteStore.getFavorite() ?: run {
+                val cfg = configRepository.getConfig()
+                if (cfg.macAddress.isNotBlank()) {
+                    val migrated = FavoritePrinter(
+                        name = cfg.deviceName.ifBlank { "Zebra ZQ320" },
+                        macAddress = cfg.macAddress
+                    )
+                    favoriteStore.save(migrated.name, migrated.macAddress)
+                    migrated
+                } else {
+                    null
+                }
+            } ?: return@withLock Result.failure(IllegalStateException("No hay impresora favorita guardada."))
+
+            connectLocked(deviceName = fav.name, macAddress = fav.macAddress, forceReconnect = true)
+        }
+    }
+
     private suspend fun connectLocked(
         deviceName: String,
         macAddress: String,
@@ -247,6 +431,7 @@ class ZebraPrinterManager(
     ): Result<Unit> {
         val resolvedName = deviceName.ifBlank { "Zebra ZQ320" }
         if (!BluetoothPermissionHelper.hasAllPermissions(context)) {
+            stopHeartbeat()
             val msg = "Permisos de Bluetooth no concedidos."
             _connectionState.value = PrinterConnectionState.Error(msg)
             _connectionSheetState.value = PrinterConnectionSheetState.Error(
@@ -257,6 +442,7 @@ class ZebraPrinterManager(
             return Result.failure(IllegalStateException(msg))
         }
         if (!isBluetoothEnabled()) {
+            stopHeartbeat()
             val msg = "El Bluetooth está apagado. Enciéndalo para conectar la Zebra ZQ320."
             _connectionState.value = PrinterConnectionState.Error(msg)
             _connectionSheetState.value = PrinterConnectionSheetState.Error(
@@ -298,7 +484,9 @@ class ZebraPrinterManager(
                 deviceName = resolvedName,
                 macAddress = macAddress
             )
+            startHeartbeat()
         } else {
+            stopHeartbeat()
             val errMsg = result.exceptionOrNull()?.message ?: "Error al conectar con la impresora."
             _connectionState.value = PrinterConnectionState.Error(errMsg)
             _connectionSheetState.value = PrinterConnectionSheetState.Error(
@@ -312,6 +500,7 @@ class ZebraPrinterManager(
 
     suspend fun disconnect() {
         connectionMutex.withLock {
+            stopHeartbeat()
             activeTransport.disconnect()
             _connectionState.value = PrinterConnectionState.Disconnected
             _connectionSheetState.value = PrinterConnectionSheetState.Hidden
@@ -521,7 +710,9 @@ class ZebraPrinterManager(
                 macAddress = devMac,
                 driverName = activeTransport.driverName
             )
+            startHeartbeat()
         } else {
+            stopHeartbeat()
             _connectionState.value = PrinterConnectionState.Error(
                 result.exceptionOrNull()?.message ?: "Error al imprimir. Reintente sin crear otra factura."
             )
@@ -561,5 +752,6 @@ class ZebraPrinterManager(
 
     companion object {
         private const val AUTO_CONNECT_DEBOUNCE_MS = 3_000L
+        private const val HEARTBEAT_INTERVAL_MS = 12_000L
     }
 }

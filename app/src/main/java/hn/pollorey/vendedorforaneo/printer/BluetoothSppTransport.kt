@@ -26,7 +26,9 @@ class BluetoothSppTransport(
     override val driverName: String = "Bluetooth Classic SPP (Zebra ZQ320)"
 
     private val mutex = Mutex()
+    @Volatile
     private var socket: BluetoothSocket? = null
+    @Volatile
     private var activeAddress: String? = null
 
     private fun bluetoothAdapter(): BluetoothAdapter? {
@@ -34,7 +36,8 @@ class BluetoothSppTransport(
         return manager?.adapter
     }
 
-    override fun isConnected(): Boolean = socket?.isConnected == true
+    override fun isConnected(): Boolean =
+        bluetoothAdapter()?.isEnabled == true && socket?.isConnected == true
 
     override fun connectedAddress(): String? = if (isConnected()) activeAddress else null
 
@@ -192,6 +195,47 @@ class BluetoothSppTransport(
         }
     }
 
+    override suspend fun verifyConnection(): Boolean = withContext(Dispatchers.IO) {
+        if (mutex.isLocked) {
+            return@withContext isConnected()
+        }
+        mutex.withLock {
+            val adapter = bluetoothAdapter()
+            val currentSocket = socket
+            if (adapter == null || !adapter.isEnabled || currentSocket == null || !currentSocket.isConnected) {
+                closeQuietly()
+                return@withLock false
+            }
+            try {
+                val input = currentSocket.inputStream
+                val drainBuf = ByteArray(256)
+                while (input.available() > 0) {
+                    val read = input.read(drainBuf, 0, minOf(drainBuf.size, input.available()))
+                    if (read <= 0) break
+                }
+
+                val out = currentSocket.outputStream
+                out.write(HEARTBEAT_SGD_PROBE)
+                out.flush()
+                delay(150L)
+
+                while (input.available() > 0) {
+                    val read = input.read(drainBuf, 0, minOf(drainBuf.size, input.available()))
+                    if (read <= 0) break
+                }
+
+                currentSocket.isConnected && adapter.isEnabled
+            } catch (_: Exception) {
+                closeQuietly()
+                false
+            }
+        }
+    }
+
+    override fun forceCloseQuietly() {
+        closeQuietly()
+    }
+
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
         mutex.withLock {
             closeQuietly()
@@ -208,5 +252,7 @@ class BluetoothSppTransport(
 
     companion object {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        private val HEARTBEAT_SGD_PROBE: ByteArray =
+            "! U1 getvar \"device.friendly_name\"\r\n".toByteArray(Charsets.US_ASCII)
     }
 }

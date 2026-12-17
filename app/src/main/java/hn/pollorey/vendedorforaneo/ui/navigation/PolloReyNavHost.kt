@@ -21,13 +21,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -59,6 +61,7 @@ import hn.pollorey.vendedorforaneo.core.theme.PolloReyColors
 import hn.pollorey.vendedorforaneo.core.ui.components.ForceUpdateOverlay
 import hn.pollorey.vendedorforaneo.core.ui.components.MandatoryUpdateBanner
 import hn.pollorey.vendedorforaneo.core.ui.components.OfflineStatusBanner
+import hn.pollorey.vendedorforaneo.core.ui.components.PrinterStatusIconBadge
 import hn.pollorey.vendedorforaneo.domain.model.RouteStatus
 import hn.pollorey.vendedorforaneo.printer.PrinterConnectionState
 import hn.pollorey.vendedorforaneo.ui.billing.BillingScreen
@@ -116,6 +119,7 @@ fun PolloReyRootApp(container: AppContainer) {
     val currentRoute by container.routeRepository.observeLatestRoute().collectAsState(initial = null)
     val printerState by container.printerManager.connectionState.collectAsState()
     val printerSheetState by container.printerManager.connectionSheetState.collectAsState()
+    val isBluetoothEnabled by container.printerManager.isBluetoothEnabledState.collectAsState()
     val isOnline by container.connectivityMonitor.isOnline.collectAsState()
     val isSyncing by container.syncManager.isSyncing.collectAsState()
     val pendingInvoices by container.routeRepository.observePendingInvoicesCount().collectAsState(initial = 0)
@@ -194,9 +198,38 @@ fun PolloReyRootApp(container: AppContainer) {
     val currentDestination = backStackEntry?.destination?.route
     val isTopLevel = currentDestination == Routes.DASHBOARD || currentDestination == null
     var showMoreOptionsSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val isPrinterConnected = printerState is PrinterConnectionState.Connected && isBluetoothEnabled
+
+    val onPrinterIndicatorClick: () -> Unit = {
+        if (!isPrinterConnected) {
+            scope.launch {
+                if (container.printerManager.hasFavoritePrinter()) {
+                    container.printerManager.reconnectFavoriteFromIndicator()
+                } else if (currentDestination != Routes.PRINTER) {
+                    navController.navigate(Routes.PRINTER) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+        } else if (currentDestination != Routes.PRINTER) {
+            navController.navigate(Routes.PRINTER) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     LaunchedEffect(loggedInSession.username) {
         container.printerManager.autoConnectFavorite()
+    }
+
+    LaunchedEffect(container.printerManager) {
+        container.printerManager.disconnectNotices.collect { notice ->
+            snackbarHostState.showSnackbar(
+                message = notice,
+                duration = SnackbarDuration.Long
+            )
+        }
     }
 
     PrinterConnectionBottomSheet(
@@ -214,10 +247,10 @@ fun PolloReyRootApp(container: AppContainer) {
     Scaffold(
         containerColor = PolloReyColors.SurfaceBackground,
         contentWindowInsets = WindowInsets.navigationBars,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             Column {
                 if (isTopLevel) {
-                    val isPrinterConnected = printerState is PrinterConnectionState.Connected
                     Surface(
                         color = PolloReyColors.CrimsonPrimary,
                         modifier = Modifier.fillMaxWidth()
@@ -288,24 +321,10 @@ fun PolloReyRootApp(container: AppContainer) {
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    onClick = {
-                                        navController.navigate(Routes.PRINTER) {
-                                            launchSingleTop = true
-                                        }
-                                    },
-                                    shape = CircleShape,
-                                    color = if (isPrinterConnected) Color(0xFF15803D) else Color(0xFFD97706)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Print,
-                                        contentDescription = if (isPrinterConnected) "Impresora conectada" else "Configurar impresora",
-                                        tint = Color.White,
-                                        modifier = Modifier
-                                            .padding(8.dp)
-                                            .size(20.dp)
-                                    )
-                                }
+                                PrinterStatusIconBadge(
+                                    isConnected = isPrinterConnected,
+                                    onClick = onPrinterIndicatorClick
+                                )
                                 IconButton(onClick = { showMoreOptionsSheet = true }) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
@@ -332,13 +351,7 @@ fun PolloReyRootApp(container: AppContainer) {
                                 container.syncManager.syncPendingOperations(includeCatalogRefresh = false)
                             }
                         },
-                        onPrinterClick = {
-                            if (currentDestination != Routes.PRINTER) {
-                                navController.navigate(Routes.PRINTER) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        }
+                        onPrinterClick = null
                     )
                     if (showMandatoryUpdateBanner && forceUpdateState != null) {
                         MandatoryUpdateBanner(state = forceUpdateState!!)
@@ -360,6 +373,13 @@ fun PolloReyRootApp(container: AppContainer) {
                                     tint = Color.White
                                 )
                             }
+                        },
+                        actions = {
+                            PrinterStatusIconBadge(
+                                isConnected = isPrinterConnected,
+                                onClick = onPrinterIndicatorClick,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = PolloReyColors.CrimsonPrimary,

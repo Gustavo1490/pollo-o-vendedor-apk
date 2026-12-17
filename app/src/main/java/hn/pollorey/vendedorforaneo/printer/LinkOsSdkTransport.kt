@@ -132,6 +132,18 @@ class LinkOsSdkTransport : ZebraPrinterTransport {
         }
     }
 
+    override suspend fun verifyConnection(): Boolean {
+        val connected = isConnected()
+        if (!connected) {
+            closeQuietly()
+        }
+        return connected
+    }
+
+    override fun forceCloseQuietly() {
+        closeQuietly()
+    }
+
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
         mutex.withLock {
             closeQuietly()

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.PrintDisabled
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -54,6 +55,40 @@ import hn.pollorey.vendedorforaneo.domain.model.PrintStatus
 import hn.pollorey.vendedorforaneo.domain.model.RouteStatus
 import hn.pollorey.vendedorforaneo.domain.model.SyncStatus
 import hn.pollorey.vendedorforaneo.printer.PrinterConnectionState
+
+/**
+ * Ícono/badge compacto de estado real de la impresora Zebra ZQ320 en la barra superior global.
+ */
+@Composable
+fun PrinterStatusIconBadge(
+    isConnected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (isConnected) Color(0xFF15803D) else Color(0xFF475569),
+        border = BorderStroke(
+            width = if (isConnected) 1.5.dp else 1.dp,
+            color = if (isConnected) Color(0xFF86EFAC) else Color(0xFFCBD5E1)
+        ),
+        modifier = modifier
+    ) {
+        Icon(
+            imageVector = if (isConnected) Icons.Default.Print else Icons.Default.PrintDisabled,
+            contentDescription = if (isConnected) {
+                "Impresora conectada"
+            } else {
+                "Impresora desconectada. Tocar para reconectar"
+            },
+            tint = if (isConnected) Color.White else Color(0xFFE2E8F0),
+            modifier = Modifier
+                .padding(7.dp)
+                .size(18.dp)
+        )
+    }
+}
 
 /**
  * Indicador permanente de conectividad real, estado de sincronización, ruta activa e impresora Zebra ZQ320.

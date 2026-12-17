@@ -1,5 +1,10 @@
 package hn.pollorey.vendedorforaneo.printer
 
+enum class DeviceListMode {
+    DISCOVERED,
+    BONDED_ONLY
+}
+
 data class BluetoothPrinterDevice(
     val name: String,
     val macAddress: String,
@@ -58,5 +63,7 @@ interface ZebraPrinterTransport {
         pauseAfterPrefixMs: Long = 150L
     ): Result<Unit> = sendBytes(prefix + payload)
     suspend fun queryStatus(): PrinterDiagnosticStatus
+    suspend fun verifyConnection(): Boolean = isConnected()
+    fun forceCloseQuietly() {}
     suspend fun disconnect()
 }

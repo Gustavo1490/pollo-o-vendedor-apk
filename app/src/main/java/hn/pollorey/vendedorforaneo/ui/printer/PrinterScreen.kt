@@ -1,5 +1,8 @@
 package hn.pollorey.vendedorforaneo.ui.printer
 
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +23,14 @@ import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +57,7 @@ import hn.pollorey.vendedorforaneo.data.repository.PrinterConfigRepository
 import hn.pollorey.vendedorforaneo.domain.model.PrinterLanguage
 import hn.pollorey.vendedorforaneo.printer.BluetoothPermissionHelper
 import hn.pollorey.vendedorforaneo.printer.BluetoothPrinterDevice
+import hn.pollorey.vendedorforaneo.printer.DeviceListMode
 import hn.pollorey.vendedorforaneo.printer.PrinterConnectionState
 import hn.pollorey.vendedorforaneo.printer.ReceiptLayoutEngine
 import hn.pollorey.vendedorforaneo.printer.ZebraPrinterManager
@@ -69,20 +75,50 @@ fun PrinterScreen(
     val connectionState by printerManager.connectionState.collectAsState()
     val favoritePrinter by printerManager.favoritePrinter.collectAsState()
     val devices by printerManager.discoveredDevices.collectAsState()
+    val deviceListMode by printerManager.deviceListMode.collectAsState()
     val isScanning by printerManager.isScanning.collectAsState()
     val savedConfig by printerConfigRepository.observeConfig().collectAsState(initial = PrinterConfigEntity())
 
     var hasBtPermissions by remember { mutableStateOf(BluetoothPermissionHelper.hasAllPermissions(context)) }
     var statusBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var showEnableBluetoothDialog by remember { mutableStateOf(false) }
+    var pendingBluetoothAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val enableBluetoothLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (printerManager.isBluetoothEnabled()) {
+            showEnableBluetoothDialog = false
+            statusBanner = null
+            val action = pendingBluetoothAction
+            pendingBluetoothAction = null
+            action?.invoke()
+        } else {
+            printerManager.clearDiscoveredDevices()
+            statusBanner = "Encienda el Bluetooth para continuar" to true
+        }
+    }
+
+    fun requestEnableBluetooth() {
+        try {
+            enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        } catch (_: Exception) {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         hasBtPermissions = results.values.all { it }
         if (hasBtPermissions) {
-            val res = printerManager.refreshBondedDevices()
-            if (res.isFailure) {
-                statusBanner = (res.exceptionOrNull()?.message ?: "No se pudieron listar dispositivos.") to true
+            if (printerManager.isBluetoothEnabled()) {
+                val res = printerManager.refreshBondedDevices()
+                if (res.isFailure) {
+                    statusBanner = (res.exceptionOrNull()?.message ?: "No se pudieron listar dispositivos.") to true
+                }
             }
         } else {
             statusBanner = "Debe autorizar los permisos de Bluetooth para detectar y conectar la Zebra ZQ320." to true
@@ -90,7 +126,7 @@ fun PrinterScreen(
     }
 
     LaunchedEffect(hasBtPermissions) {
-        if (hasBtPermissions) {
+        if (hasBtPermissions && printerManager.isBluetoothEnabled()) {
             printerManager.refreshBondedDevices()
             printerManager.autoConnectFavorite()
         }
@@ -251,6 +287,18 @@ fun PrinterScreen(
                         Button(
                             onClick = {
                                 statusBanner = null
+                                if (!printerManager.isBluetoothEnabled()) {
+                                    printerManager.stopDiscovery()
+                                    printerManager.clearDiscoveredDevices()
+                                    pendingBluetoothAction = {
+                                        val res = printerManager.startDiscovery()
+                                        if (res.isFailure) {
+                                            statusBanner = (res.exceptionOrNull()?.message ?: "No se pudo escanear.") to true
+                                        }
+                                    }
+                                    showEnableBluetoothDialog = true
+                                    return@Button
+                                }
                                 val res = printerManager.startDiscovery()
                                 if (res.isFailure) {
                                     statusBanner = (res.exceptionOrNull()?.message ?: "No se pudo escanear.") to true
@@ -263,9 +311,25 @@ fun PrinterScreen(
                         OutlinedButton(
                             onClick = {
                                 statusBanner = null
+                                if (!printerManager.isBluetoothEnabled()) {
+                                    printerManager.stopDiscovery()
+                                    printerManager.clearDiscoveredDevices()
+                                    pendingBluetoothAction = {
+                                        val res = printerManager.refreshBondedDevices()
+                                        if (res.isFailure) {
+                                            statusBanner = (res.exceptionOrNull()?.message ?: "No se pudieron cargar vinculados.") to true
+                                        } else if (res.getOrNull().isNullOrEmpty()) {
+                                            statusBanner = "No hay dispositivos Bluetooth vinculados en este teléfono." to false
+                                        }
+                                    }
+                                    showEnableBluetoothDialog = true
+                                    return@OutlinedButton
+                                }
                                 val res = printerManager.refreshBondedDevices()
                                 if (res.isFailure) {
                                     statusBanner = (res.exceptionOrNull()?.message ?: "No se pudieron cargar vinculados.") to true
+                                } else if (res.getOrNull().isNullOrEmpty()) {
+                                    statusBanner = "No hay dispositivos Bluetooth vinculados en este teléfono." to false
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -279,7 +343,11 @@ fun PrinterScreen(
 
         if (devices.isNotEmpty()) {
             item {
-                Text("Dispositivos encontrados (${devices.size})", style = MaterialTheme.typography.titleMedium)
+                val listTitle = when (deviceListMode) {
+                    DeviceListMode.BONDED_ONLY -> "Dispositivos vinculados (${devices.size})"
+                    DeviceListMode.DISCOVERED -> "Dispositivos encontrados (${devices.size})"
+                }
+                Text(listTitle, style = MaterialTheme.typography.titleMedium)
             }
             items(devices, key = { it.macAddress }) { device ->
                 PrinterDeviceCard(
@@ -308,6 +376,37 @@ fun PrinterScreen(
                 ThermalPaperPreview(previewText = testPreview)
             }
         }
+    }
+
+    if (showEnableBluetoothDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showEnableBluetoothDialog = false
+                pendingBluetoothAction = null
+            },
+            title = { Text("Bluetooth apagado", fontWeight = FontWeight.Bold) },
+            text = { Text("Encienda el Bluetooth para continuar") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showEnableBluetoothDialog = false
+                        requestEnableBluetooth()
+                    }
+                ) {
+                    Text("Activar Bluetooth")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showEnableBluetoothDialog = false
+                        pendingBluetoothAction = null
+                    }
+                ) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
 
